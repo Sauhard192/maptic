@@ -1034,6 +1034,7 @@ async function setView(view) {
   }
   closeMenus();
   syncSwatches(); // the Style colour now belongs to this view
+  placeContourFields();
   map.resize(); // the map shares the stage with the 3D view in the 3D tab
   if (view === "3d") {
     update3DEmpty();
@@ -1056,6 +1057,13 @@ function syncLineStyle() {
     b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.lineStyle));
   }
   $("#ridge-options").hidden = settings3d.lineStyle !== "ridges";
+  $("#contour-slot").dataset.lineStyle = settings3d.lineStyle;
+}
+// The contour controls: their own section on the map, inside 3D view in 3D.
+function placeContourFields() {
+  const fields = $("#contour-fields");
+  const home = app.dataset.view === "3d" ? $("#contour-slot") : $("#section-contour");
+  if (fields.parentElement !== home) home.append(fields);
 }
 lineStyleGroup.addEventListener("click", (e) => {
   const b = e.target.closest("[data-value]");
@@ -1354,6 +1362,13 @@ exportMenu.addEventListener("click", async (e) => {
   const name = exportName();
   if (app.dataset.view === "3d") {
     if (item.dataset.export === "png" && view3d) download(await view3d.toPng(), `${name}-3d.png`);
+    if (item.dataset.export === "svg" && view3d) {
+      setStatus("Drawing the 3D view as vectors…", "busy");
+      await nextFrame();
+      const svg = view3d.toSvg();
+      download(new Blob([svg], { type: "image/svg+xml" }), `${name}-3d.svg`);
+      setStatus("SVG ready");
+    }
     return;
   }
   if (item.dataset.export === "svg") exportSvg(ui.result, style, name);

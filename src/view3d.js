@@ -108,6 +108,7 @@ export function createView3D(container) {
   let frame = 0;
   let surface = null;
   let lines = null;
+  let lineSets = []; // the built segments ({ pos, col, mat }), kept for SVG export
   let indexLines = null;
   let maxY = 0;
   let extent = { x: SIZE / 2, z: SIZE / 2 }; // half the area's width and depth
@@ -303,6 +304,7 @@ export function createView3D(container) {
       const set = { pos: [], col: [] };
       addRidges(set, space);
       lines = makeLines(set, ridgeMat);
+      lineSets = [{ ...set, mat: ridgeMat }];
     } else {
       // Contours: one segment list for regular lines, one for bold (index) lines.
       const sets = { normal: { pos: [], col: [] }, index: { pos: [], col: [] } };
@@ -340,6 +342,7 @@ export function createView3D(container) {
       }
       lines = makeLines(sets.normal, lineMat);
       indexLines = makeLines(sets.index, indexMat);
+      lineSets = [{ ...sets.normal, mat: lineMat }, { ...sets.index, mat: indexMat }];
     }
     addSurface(space);
     applyOptions();
@@ -570,6 +573,168 @@ export function createView3D(container) {
   }
 
   // Text reads on any background: dark ink on light, light on dark.
+  /* ---------- SVG export ----------
+     The view as vector lines. Hidden lines: a depth pass renders the land
+     surface (pushed back exactly as on screen) to a float target, then each
+     line is cut into ~1px pieces and a piece is kept only if it is in front
+     of the land at its pixel. Pieces join into paths by colour and width. */
+  const depthMat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { ...push, uFar: { value: 1 } },
+    vertexShader: `
+      uniform float uPushWorld;
+      uniform float uPushPx;
+      uniform float uPxScale;
+      varying float vDepth;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4( position, 1.0 );
+        float pushBy = uPushWorld + uPushPx * ( -mv.z ) * uPxScale;
+        mv.xyz += normalize( mv.xyz ) * pushBy;
+        vDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform float uFar;
+      varying float vDepth;
+      void main() { gl_FragColor = vec4( vDepth / uFar, 0.0, 0.0, 1.0 ); }`,
+  });
+
+  // Distance to the land at each pixel (in view units), or null when lines aren't hidden.
+  function readSurfaceDepth(w, h) {
+    if (!surface || !opts.hideHidden) return null;
+    const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType });
+    const saved = { bg: scene.background, mat: surface.material, clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
+    const shown = [lines, indexLines].filter(Boolean);
+    depthMat.uniforms.uFar.value = camera.far;
+    surface.material = depthMat;
+    scene.background = null;
+    for (const o of shown) o.visible = false;
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(0xffffff, 1);
+    renderer.clear();
+    renderer.render(scene, camera);
+    const px = new Float32Array(w * h * 4);
+    renderer.readRenderTargetPixels(target, 0, 0, w, h, px);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(saved.clear, saved.alpha);
+    for (const o of shown) o.visible = true;
+    surface.material = saved.mat;
+    scene.background = saved.bg;
+    target.dispose();
+    const depth = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) depth[i] = px[i * 4] * camera.far;
+    return depth; // rows from the bottom, as WebGL reads them
+  }
+
+  function toSvg() {
+    const w = Math.round(container.clientWidth);
+    const h = Math.round(container.clientHeight);
+    updateControls();
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    const depth = readSurfaceDepth(w, h);
+    const toWorld = terrain.matrixWorld;
+    const view = camera.matrixWorldInverse;
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const m = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    const col = new THREE.Color();
+    // Screen position and view distance of a world point.
+    const screen = (p) => {
+      v.copy(p).project(camera);
+      const z = -m.copy(p).applyMatrix4(view).z;
+      return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, z, inFront: v.z < 1 };
+    };
+    const visible = (s) => {
+      if (!s.inFront || s.x < 0 || s.y < 0 || s.x >= w || s.y >= h) return false;
+      if (!depth) return true;
+      const i = (h - 1 - Math.floor(s.y)) * w + Math.floor(s.x);
+      return s.z <= depth[i] * 1.0005 + 0.01;
+    };
+    // Paths keyed by stroke colour and width.
+    const groups = new Map();
+    let current = null;
+    const addPoint = (key, x, y, start) => {
+      if (!start && current && current.key === key) {
+        current.d += `L${x.toFixed(1)} ${y.toFixed(1)}`;
+        return;
+      }
+      if (!groups.has(key)) groups.set(key, []);
+      current = { key, d: `M${x.toFixed(1)} ${y.toFixed(1)}` };
+      groups.get(key).push(current);
+    };
+    for (const { pos, col: colours, mat } of lineSets) {
+      const perspective = mat.worldUnits;
+      let last = null; // screen end of the previous kept piece
+      for (let i = 0; i < pos.length; i += 6) {
+        a.set(pos[i], pos[i + 1], pos[i + 2]).applyMatrix4(toWorld);
+        b.set(pos[i + 3], pos[i + 4], pos[i + 5]).applyMatrix4(toWorld);
+        const sa = screen(a);
+        const sb = screen(b);
+        const n = Math.max(1, Math.ceil(Math.hypot(sb.x - sa.x, sb.y - sa.y) / 1.5));
+        const c = (i / 6) * 6; // colours are per vertex, 3 floats each
+        const hex = "#" + col.setRGB(colours[c], colours[c + 1], colours[c + 2]).getHexString();
+        for (let k = 0; k < n; k++) {
+          const t0 = k / n;
+          const t1 = (k + 1) / n;
+          const sm = screen(m.lerpVectors(a, b, (t0 + t1) / 2).clone());
+          if (!visible(sm)) { last = null; continue; }
+          // Width on screen: fixed px, or scene units seen at this distance.
+          const px = perspective ? (mat.linewidth * h) / (2 * sm.z * tanHalf) : mat.linewidth;
+          const width = Math.max(0.1, Math.round(px * 4) / 4);
+          const key = `${hex}|${width}`;
+          const x0 = sa.x + (sb.x - sa.x) * t0;
+          const y0 = sa.y + (sb.y - sa.y) * t0;
+          const x1 = sa.x + (sb.x - sa.x) * t1;
+          const y1 = sa.y + (sb.y - sa.y) * t1;
+          const joins = last && Math.abs(last.x - x0) < 0.05 && Math.abs(last.y - y0) < 0.05 && current?.key === key;
+          if (!joins) addPoint(key, x0, y0, true);
+          addPoint(key, x1, y1, false);
+          last = { x: x1, y: y1 };
+        }
+      }
+      last = null;
+      current = null;
+    }
+    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+    const parts = [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
+      `<rect width="100%" height="100%" fill="${esc(opts.background)}"/>`,
+      `<g fill="none" stroke-linecap="round" stroke-linejoin="round">`,
+    ];
+    for (const [key, paths] of groups) {
+      const [stroke, width] = key.split("|");
+      parts.push(`<path stroke="${stroke}" stroke-width="${width}" d="${paths.map((p) => p.d).join("")}"/>`);
+    }
+    parts.push(`</g>`);
+    // Peaks, as shown on screen.
+    const peaksShown = projectPeaks(w, h);
+    if (peaksShown.length) {
+      const { ink, halo } = peakInk();
+      parts.push(`<g font-family="Inter, Helvetica, Arial, sans-serif" text-anchor="middle" fill="${ink}">`);
+      for (const o of peaksShown) {
+        const x = o.sx.toFixed(1);
+        parts.push(`<path d="M${x} ${(o.sy - 7).toFixed(1)}l4.5 8h-9z"/>`);
+        if (!o.showLabel) continue;
+        const rows = [
+          o.p.name && `<tspan font-size="11" font-weight="600">${esc(o.p.name)}</tspan>`,
+          o.p.height && `<tspan font-size="10">${esc(o.p.height)}</tspan>`,
+        ].filter(Boolean);
+        let y = o.sy - 11 - (rows.length - 1) * 12;
+        for (const row of rows) {
+          parts.push(`<text x="${x}" y="${y.toFixed(1)}" stroke="${halo}" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${row}</text>`);
+          y += 12;
+        }
+      }
+      parts.push(`</g>`);
+    }
+    parts.push(`</svg>`);
+    return parts.join("\n");
+  }
+
   function peakInk() {
     const c = new THREE.Color(opts.background);
     const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
@@ -685,6 +850,7 @@ export function createView3D(container) {
       renderer.forceContextLoss();
     },
     // Renders the current view at EXPORT_SIZE and returns a PNG blob.
+    toSvg,
     async toPng() {
       const w = container.clientWidth;
       const h = container.clientHeight;

@@ -128,7 +128,7 @@
                 <input id="export-name" type="text" spellcheck="false" autocomplete="off" />
                 <small id="export-name-hint">Leave empty to use the suggested name.</small>
               </div>
-              <button class="menu-item map-only" role="menuitem" data-export="svg">SVG <small>Vector lines</small></button>
+              <button class="menu-item" role="menuitem" data-export="svg">SVG <small class="map-only">Vector lines</small><small class="view3d-only">The 3D view as vector lines</small></button>
               <button class="menu-item" role="menuitem" data-export="png">PNG <small class="map-only">Image, 2×</small><small class="view3d-only">The 3D view, 3200 px</small></button>
               <button class="menu-item map-only" role="menuitem" data-export="geojson">GeoJSON <small>For GIS tools</small></button>
             </div>
@@ -147,10 +147,94 @@
       </main>
 
       <aside class="panel properties" aria-label="Contour settings">
-        <section class="property-section">
-          <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-contour"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 11.5c2-1 3-3.5 6-3.5s4 2 6 1.5M2 7c2-1 3.5-3 6-3s4 1.5 6 1" /></svg>Contour<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
-          <div class="section-body stack" id="section-contour">
+        <section class="property-section view3d-only">
+          <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-3d-view"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75 13.5 5v6L8 14.25 2.5 11V5zM2.5 5 8 8.25 13.5 5M8 8.25v6" /></svg>3D view<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
+          <div class="section-body stack" id="section-3d-view">
+          <label class="slider-row">
+            <span class="field-label">
+              <span>Height</span>
+              <button type="button" class="info" aria-label="About height" data-tip="Vertical exaggeration: stretches heights so the shape of the land reads more clearly. 1× is true to scale."></button>
+              <span class="field-value" id="exaggeration-value">1.5×</span>
+            </span>
+            <input class="control-slider" type="range" min="0.5" max="6" step="0.25" value="1.5" data-setting3d="exaggeration" />
+          </label>
+          <div class="field">
+            <div class="field-label">
+              <span id="linestyle-label">Lines</span>
+              <button type="button" class="info" aria-label="About line styles" data-tip="Contours join points of equal height. Ridgelines cut the land into parallel slices and draw each slice's profile, like a ridgeline poster."></button>
+            </div>
+            <div class="style-cards" role="group" aria-labelledby="linestyle-label" data-setting3d="lineStyle">
+              <button class="basemap-card" data-value="contours" aria-pressed="true">
+                <img class="style-thumb" data-thumb="contours" alt="" draggable="false" />
+                <span>Contours</span>
+              </button>
+              <button class="basemap-card" data-value="ridges" aria-pressed="false">
+                <img class="style-thumb" data-thumb="ridges" alt="" draggable="false" />
+                <span>Ridgelines</span>
+              </button>
+            </div>
+          </div>
+          <div class="contour-slot" id="contour-slot"></div>
+          <label class="slider-row">
+            <span class="field-label">
+              <span>Fade at edges</span>
+              <button type="button" class="info" aria-label="About edge fade" data-tip="Near the area's edges, lines break into shorter and shorter dashes, so the drawing dissolves instead of ending at a hard cut."></button>
+              <span class="field-value" id="edgeFade-value">Off</span>
+            </span>
+            <input class="control-slider" type="range" min="0" max="0.6" step="0.05" value="0" data-setting3d="edgeFade" />
+          </label>
+          <div class="stack" id="ridge-options" hidden>
+            <label class="slider-row">
+              <span class="field-label"><span>Ridgelines</span><span class="field-value" id="ridgeCount-value">90</span></span>
+              <input class="control-slider" type="range" min="20" max="240" step="5" value="90" data-setting3d="ridgeCount" />
+            </label>
+            <label class="slider-row">
+              <span class="field-label"><span>Width</span><span class="field-value" id="ridgeWidth-value">1.5 px</span></span>
+              <input class="control-slider" type="range" min="0.25" max="8" step="0.25" value="1.5" data-setting3d="ridgeWidth" />
+            </label>
+            <label class="switch-label">
+              <span class="field-label">
+                <span>Thicker up close</span>
+                <button type="button" class="info" aria-label="About perspective width" data-tip="Lines nearer the camera draw thicker and farther ones thinner, like the lines are drawn on the land. Off keeps every line the same width."></button>
+              </span>
+              <input type="checkbox" data-setting3d="ridgePerspective" checked />
+            </label>
+            <label class="slider-row">
+              <span class="field-label"><span>Direction</span><span class="field-value" id="ridgeAngle-value">45°</span></span>
+              <input class="control-slider" type="range" min="0" max="175" step="5" value="45" data-setting3d="ridgeAngle" />
+            </label>
+          </div>
+          <div class="field">
+            <div class="field-label">
+              <span id="bg-label">Background</span>
+              <span class="field-value field-value--quiet" id="bg-name">White</span>
+            </div>
+            <div class="swatches" id="bg-swatches" role="radiogroup" aria-labelledby="bg-label">
+              <button type="button" class="swatch" role="radio" style="--swatch: #1d1b1f" data-color="#1d1b1f" data-name="Charcoal" aria-label="Charcoal" data-tip="Charcoal"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #0f1a2e" data-color="#0f1a2e" data-name="Night" aria-label="Night" data-tip="Night"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #ffffff" data-color="#ffffff" data-name="White" aria-label="White" data-tip="White"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #f3efe6" data-color="#f3efe6" data-name="Paper" aria-label="Paper" data-tip="Paper"></button>
+              <label class="swatch swatch--custom" role="radio" data-name="Custom" data-tip="Custom background">
+                <input type="color" value="#ffffff" id="bg-custom" aria-label="Custom background colour" />
+                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8" /></svg>
+              </label>
+            </div>
+          </div>
+          <label class="switch-label">
+            <span class="field-label">
+              <span>Hide lines behind hills</span>
+              <button type="button" class="info" aria-label="About hidden lines" data-tip="Hidden-line removal: treats the land as solid, so lines on the far side of a hill don't show through."></button>
+            </span>
+            <input type="checkbox" data-setting3d="hideHidden" checked />
+          </label>
+          </div>
+        </section>
 
+        <section class="property-section map-only" id="contour-section">
+          <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-contour"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 11.5c2-1 3-3.5 6-3.5s4 2 6 1.5M2 7c2-1 3.5-3 6-3s4 1.5 6 1" /></svg>Contour<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
+          <div class="section-body" id="section-contour">
+          <div class="stack" id="contour-fields">
+          <div class="field-pair contour-only">
           <div class="field">
             <div class="field-label">
               <span id="interval-label">Contour every</span>
@@ -170,6 +254,7 @@
               <button type="button" class="info" aria-label="About bold lines" data-tip="Index contours: every few lines, one is drawn thicker and labelled with its height, so heights are quicker to read."></button>
             </div>
             <div class="select" id="index-select"></div>
+          </div>
           </div>
 
           <div class="field">
@@ -201,6 +286,7 @@
             </span>
             <input type="checkbox" data-setting="labels" checked />
           </label>
+          </div>
           </div>
         </section>
 
@@ -265,87 +351,6 @@
           </div>
         </section>
 
-        <section class="property-section view3d-only">
-          <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-3d-view"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75 13.5 5v6L8 14.25 2.5 11V5zM2.5 5 8 8.25 13.5 5M8 8.25v6" /></svg>3D view<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
-          <div class="section-body stack" id="section-3d-view">
-          <label class="slider-row">
-            <span class="field-label">
-              <span>Height</span>
-              <button type="button" class="info" aria-label="About height" data-tip="Vertical exaggeration: stretches heights so the shape of the land reads more clearly. 1× is true to scale."></button>
-              <span class="field-value" id="exaggeration-value">1.5×</span>
-            </span>
-            <input class="control-slider" type="range" min="0.5" max="6" step="0.25" value="1.5" data-setting3d="exaggeration" />
-          </label>
-          <div class="field">
-            <div class="field-label">
-              <span id="linestyle-label">Lines</span>
-              <button type="button" class="info" aria-label="About line styles" data-tip="Contours join points of equal height. Ridgelines cut the land into parallel slices and draw each slice's profile, like a ridgeline poster."></button>
-            </div>
-            <div class="style-cards" role="group" aria-labelledby="linestyle-label" data-setting3d="lineStyle">
-              <button class="basemap-card" data-value="contours" aria-pressed="true">
-                <img class="style-thumb" data-thumb="contours" alt="" draggable="false" />
-                <span>Contours</span>
-              </button>
-              <button class="basemap-card" data-value="ridges" aria-pressed="false">
-                <img class="style-thumb" data-thumb="ridges" alt="" draggable="false" />
-                <span>Ridgelines</span>
-              </button>
-            </div>
-          </div>
-          <label class="slider-row">
-            <span class="field-label">
-              <span>Fade at edges</span>
-              <button type="button" class="info" aria-label="About edge fade" data-tip="Near the area's edges, lines break into shorter and shorter dashes, so the drawing dissolves instead of ending at a hard cut."></button>
-              <span class="field-value" id="edgeFade-value">Off</span>
-            </span>
-            <input class="control-slider" type="range" min="0" max="0.6" step="0.05" value="0" data-setting3d="edgeFade" />
-          </label>
-          <div class="stack" id="ridge-options" hidden>
-            <label class="slider-row">
-              <span class="field-label"><span>Ridgelines</span><span class="field-value" id="ridgeCount-value">90</span></span>
-              <input class="control-slider" type="range" min="20" max="240" step="5" value="90" data-setting3d="ridgeCount" />
-            </label>
-            <label class="slider-row">
-              <span class="field-label"><span>Width</span><span class="field-value" id="ridgeWidth-value">1.5 px</span></span>
-              <input class="control-slider" type="range" min="0.25" max="8" step="0.25" value="1.5" data-setting3d="ridgeWidth" />
-            </label>
-            <label class="switch-label">
-              <span class="field-label">
-                <span>Thicker up close</span>
-                <button type="button" class="info" aria-label="About perspective width" data-tip="Lines nearer the camera draw thicker and farther ones thinner, like the lines are drawn on the land. Off keeps every line the same width."></button>
-              </span>
-              <input type="checkbox" data-setting3d="ridgePerspective" checked />
-            </label>
-            <label class="slider-row">
-              <span class="field-label"><span>Direction</span><span class="field-value" id="ridgeAngle-value">45°</span></span>
-              <input class="control-slider" type="range" min="0" max="175" step="5" value="45" data-setting3d="ridgeAngle" />
-            </label>
-          </div>
-          <div class="field">
-            <div class="field-label">
-              <span id="bg-label">Background</span>
-              <span class="field-value field-value--quiet" id="bg-name">White</span>
-            </div>
-            <div class="swatches" id="bg-swatches" role="radiogroup" aria-labelledby="bg-label">
-              <button type="button" class="swatch" role="radio" style="--swatch: #1d1b1f" data-color="#1d1b1f" data-name="Charcoal" aria-label="Charcoal" data-tip="Charcoal"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #0f1a2e" data-color="#0f1a2e" data-name="Night" aria-label="Night" data-tip="Night"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #ffffff" data-color="#ffffff" data-name="White" aria-label="White" data-tip="White"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #f3efe6" data-color="#f3efe6" data-name="Paper" aria-label="Paper" data-tip="Paper"></button>
-              <label class="swatch swatch--custom" role="radio" data-name="Custom" data-tip="Custom background">
-                <input type="color" value="#ffffff" id="bg-custom" aria-label="Custom background colour" />
-                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8" /></svg>
-              </label>
-            </div>
-          </div>
-          <label class="switch-label">
-            <span class="field-label">
-              <span>Hide lines behind hills</span>
-              <button type="button" class="info" aria-label="About hidden lines" data-tip="Hidden-line removal: treats the land as solid, so lines on the far side of a hill don't show through."></button>
-            </span>
-            <input type="checkbox" data-setting3d="hideHidden" checked />
-          </label>
-          </div>
-        </section>
 
         <section class="property-section map-only">
           <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-map"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2 4.5v8.5L6 11.5l4 1.5 4-1.5V3l-4 1.5zM6 3v8.5M10 4.5V13" /></svg>Map<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>

@@ -1291,3 +1291,21 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 
 /* Offscreen stage for rendering the line style thumbnails (4:3). */
 .thumb-stage { position: fixed; left: -10000px; top: 0; width: 192px; height: 144px; }
+
+/* In 3D the contour controls live in the 3D view section, more compact:
+   spacing and bold lines side by side (stacked when the panel is narrow),
+   tighter gaps. Contour spacing only applies to contour lines. */
+.contour-slot:empty { display: none; }
+.contour-slot .stack { gap: var(--space-3); }
+.contour-slot .field-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-3) var(--space-2);
+}
+.contour-slot .field-pair .field-label { margin-bottom: var(--space-1); }
+.contour-slot .field-pair .field { min-width: 0; margin: 0; }
+.contour-slot .notice { margin: var(--space-2) 0 0; }
+.contour-slot .switch-label { min-height: 0; }
+.contour-slot[data-line-style="ridges"] .contour-only { display: none; }
+.field-pair > .field { margin: 0; }
+#section-contour .field-pair { display: flex; flex-direction: column; gap: var(--space-4); }
