@@ -21,20 +21,27 @@ export function createView3D(container) {
   container.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 5000);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 20000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.maxPolarAngle = Math.PI * 0.495; // never look from below
-  controls.minDistance = 15;
-  controls.maxDistance = 800;
+  controls.minDistance = 5;
+  controls.maxDistance = 6000;
   controls.autoRotateSpeed = 0.6;
+  // Finer than the defaults, for precise framing with the mouse.
+  controls.rotateSpeed = 0.6;
+  controls.zoomSpeed = 0.6;
+  controls.panSpeed = 0.7;
 
   // Heights are built at 1×; exaggeration scales this group, so the slider is instant.
   const terrain = new THREE.Group();
   scene.add(terrain);
 
   const lineMat = new LineMaterial({ color: 0xffffff, linewidth: 1, vertexColors: true });
+  // Ridgelines are sized in scene units, so near lines draw thicker than far ones.
+  const ridgeMat = new LineMaterial({ color: 0xffffff, linewidth: 0.3, vertexColors: true, worldUnits: true });
+  const RIDGE_WIDTH = 0.28; // scene units per px of the Line width setting
   const indexMat = new LineMaterial({ color: 0xffffff, linewidth: 2, vertexColors: true });
   const surfaceMat = new THREE.MeshBasicMaterial({
     color: 0x000000,
@@ -63,7 +70,17 @@ export function createView3D(container) {
   container.append(peakLayer);
   let peaks = []; // [{ gx, gy, ele, name, el, label, w, h }]
   let peakText = { names: true, heights: true };
-  const opts = { exaggeration: 1.5, background: "#ffffff", hideHidden: true, spin: false };
+  const opts = {
+    exaggeration: 1.5,
+    background: "#ffffff",
+    hideHidden: true,
+    spin: false,
+    lineStyle: "contours", // "contours" | "ridges" (parallel profile lines)
+    ridgeCount: 90, // ridgelines across the area
+    ridgeAngle: 45, // their direction, in degrees from east
+  };
+  // Options that change the lines themselves (the rest only restyle them).
+  const SHAPE_OPTS = ["lineStyle", "ridgeCount", "ridgeAngle"];
   let style = { color: "#ffffff", width: 1, indexWidth: 2.25, byHeight: false, colorFor: () => "#ffffff" };
 
   function clear() {
@@ -75,51 +92,68 @@ export function createView3D(container) {
     surface = lines = indexLines = null;
   }
 
-  function build() {
-    dirty = false;
-    clear();
-    if (!data) return;
-    const { grid, values, levels, cellMetres } = data;
-    const { W, H } = grid;
-    const s = SIZE / Math.max(W, H);
-    const perMetre = s / cellMetres; // true scale; exaggeration scales the group
-    const X = (gx) => (gx - W / 2) * s;
-    const Z = (gy) => (gy - H / 2) * s;
-    const Y = (e) => (e - grid.min) * perMetre;
-    maxY = Y(grid.max);
-    extent = { x: (W * s) / 2, z: (H * s) / 2 };
-    toScene = { X, Z, Y, s, W, H, values };
+  function makeLines(set, mat) {
+    if (!set.pos.length) return null;
+    const geo = new LineSegmentsGeometry();
+    geo.setPositions(set.pos);
+    geo.setColors(set.col);
+    const obj = new LineSegments2(geo, mat);
+    obj.computeLineDistances();
+    terrain.add(obj);
+    return obj;
+  }
 
-    // Lines: one segment list for regular lines, one for bold (index) lines.
-    const sets = { normal: { pos: [], col: [] }, index: { pos: [], col: [] } };
+  // Ridgelines: the land cut into parallel slices at opts.ridgeAngle, each
+  // slice drawn as a profile line at the land's height.
+  function addRidges(set, { W, H, values, X, Y, Z }) {
+    const height = (gx, gy) => {
+      // Bilinear sample of the (smoothed) grid.
+      const x0 = Math.min(W - 2, Math.floor(gx));
+      const y0 = Math.min(H - 2, Math.floor(gy));
+      const fx = gx - x0;
+      const fy = gy - y0;
+      const i = y0 * W + x0;
+      const top = values[i] * (1 - fx) + values[i + 1] * fx;
+      const bottom = values[i + W] * (1 - fx) + values[i + W + 1] * fx;
+      return top * (1 - fy) + bottom * fy;
+    };
+    const a = THREE.MathUtils.degToRad(opts.ridgeAngle);
+    const dx = Math.cos(a);
+    const dy = -Math.sin(a); // grid y points south
+    const nx = -dy;
+    const ny = dx;
+    const cx = (W - 1) / 2;
+    const cy = (H - 1) / 2;
+    // Reach of the grid along the slice normal and along the slices.
+    const half = (Math.abs(nx) * (W - 1) + Math.abs(ny) * (H - 1)) / 2;
+    const reach = (Math.abs(dx) * (W - 1) + Math.abs(dy) * (H - 1)) / 2;
+    const count = opts.ridgeCount;
+    const step = Math.max(0.5, Math.max(W, H) / 500); // sample spacing along a slice
     const c = new THREE.Color();
-    for (const { level, lines: polylines, index } of levels) {
-      const set = index ? sets.index : sets.normal;
-      const y = Y(level);
-      c.set(style.byHeight ? style.colorFor(level) : style.color);
-      for (const line of polylines) {
-        for (let i = 0; i < line.length - 1; i++) {
-          const [x0, z0] = line[i];
-          const [x1, z1] = line[i + 1];
-          set.pos.push(X(x0), y, Z(z0), X(x1), y, Z(z1));
-          set.col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    const inside = (gx, gy) => gx >= 0 && gy >= 0 && gx <= W - 1 && gy <= H - 1;
+    for (let k = 0; k < count; k++) {
+      const t = -half + ((k + 0.5) / count) * 2 * half;
+      let prev = null;
+      for (let u = -reach; u <= reach + step; u += step) {
+        const gx = cx + nx * t + dx * u;
+        const gy = cy + ny * t + dy * u;
+        if (!inside(gx, gy)) { prev = null; continue; }
+        const e = height(gx, gy);
+        const p = [X(gx), Y(e), Z(gy), e];
+        if (prev) {
+          set.pos.push(prev[0], prev[1], prev[2], p[0], p[1], p[2]);
+          const ca = c.set(style.byHeight ? style.colorFor(prev[3]) : style.color);
+          set.col.push(ca.r, ca.g, ca.b);
+          const cb = c.set(style.byHeight ? style.colorFor(e) : style.color);
+          set.col.push(cb.r, cb.g, cb.b);
         }
+        prev = p;
       }
     }
-    const makeLines = (set, mat) => {
-      if (!set.pos.length) return null;
-      const geo = new LineSegmentsGeometry();
-      geo.setPositions(set.pos);
-      geo.setColors(set.col);
-      const obj = new LineSegments2(geo, mat);
-      obj.computeLineDistances();
-      terrain.add(obj);
-      return obj;
-    };
-    lines = makeLines(sets.normal, lineMat);
-    indexLines = makeLines(sets.index, indexMat);
+  }
 
-    // Surface, in the background colour: hides lines that are behind hills.
+  // Surface, in the background colour: hides lines that are behind hills.
+  function addSurface({ W, H, values, X, Y, Z }) {
     const step = Math.max(1, Math.ceil(Math.max(W, H) / MAX_SURFACE));
     const cols = Math.floor((W - 1) / step) + 1;
     const rows = Math.floor((H - 1) / step) + 1;
@@ -152,12 +186,55 @@ export function createView3D(container) {
     surface = new THREE.Mesh(geo, surfaceMat);
     surface.visible = opts.hideHidden;
     terrain.add(surface);
+  }
 
+  function build() {
+    dirty = false;
+    clear();
+    if (!data) return;
+    const { grid, values, levels, cellMetres } = data;
+    const { W, H } = grid;
+    const s = SIZE / Math.max(W, H);
+    const perMetre = s / cellMetres; // true scale; exaggeration scales the group
+    const X = (gx) => (gx - W / 2) * s;
+    const Z = (gy) => (gy - H / 2) * s;
+    const Y = (e) => (e - grid.min) * perMetre;
+    maxY = Y(grid.max);
+    extent = { x: (W * s) / 2, z: (H * s) / 2 };
+    toScene = { X, Z, Y, s, W, H, values };
+    const space = { W, H, values, X, Y, Z };
+
+    if (opts.lineStyle === "ridges") {
+      const set = { pos: [], col: [] };
+      addRidges(set, space);
+      lines = makeLines(set, ridgeMat);
+    } else {
+      // Contours: one segment list for regular lines, one for bold (index) lines.
+      const sets = { normal: { pos: [], col: [] }, index: { pos: [], col: [] } };
+      const c = new THREE.Color();
+      for (const { level, lines: polylines, index } of levels) {
+        const set = index ? sets.index : sets.normal;
+        const y = Y(level);
+        c.set(style.byHeight ? style.colorFor(level) : style.color);
+        for (const line of polylines) {
+          for (let i = 0; i < line.length - 1; i++) {
+            const [x0, z0] = line[i];
+            const [x1, z1] = line[i + 1];
+            set.pos.push(X(x0), y, Z(z0), X(x1), y, Z(z1));
+            set.col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+          }
+        }
+      }
+      lines = makeLines(sets.normal, lineMat);
+      indexLines = makeLines(sets.index, indexMat);
+    }
+    addSurface(space);
     applyOptions();
   }
 
   function applyStyle() {
     lineMat.linewidth = style.width;
+    ridgeMat.linewidth = style.width * RIDGE_WIDTH;
     indexMat.linewidth = style.indexWidth;
     // Colours are per vertex (to allow colour by height), so rebuild.
     if (data) dirty = true;
@@ -175,25 +252,102 @@ export function createView3D(container) {
     controls.autoRotate = opts.spin;
   }
 
+  /* ---------- Camera ----------
+     Tilt: degrees above the horizon (89 = looking straight down).
+     Turn: degrees around the area, 0 = looking north from the south.
+     Zoom: how large the area looks, 1 = framed by Reset view; it holds
+     while the field of view changes (a dolly zoom). */
+  const MIN_TILT = 1;
+  const MAX_TILT = 89;
+  const deg = THREE.MathUtils.radToDeg;
+  const rad = THREE.MathUtils.degToRad;
+  const sph = new THREE.Spherical();
+  const offset = new THREE.Vector3();
+  let frameK = SIZE * 2 * Math.tan(rad(15)); // distance × tan(fov/2) when framed
+  const cameraListeners = new Set();
+  controls.addEventListener("change", () => { for (const fn of cameraListeners) fn(); });
+
+  function getCamera() {
+    sph.setFromVector3(offset.copy(camera.position).sub(controls.target));
+    return {
+      tilt: 90 - deg(sph.phi),
+      turn: (deg(sph.theta) % 360 + 360) % 360,
+      zoom: frameK / (sph.radius * Math.tan(rad(camera.fov / 2))),
+      fov: camera.fov,
+    };
+  }
+
+  function setCamera({ tilt, turn, zoom, fov } = {}) {
+    const now = getCamera();
+    if (fov != null) {
+      camera.fov = THREE.MathUtils.clamp(fov, 10, 90);
+      camera.updateProjectionMatrix();
+    }
+    const t = THREE.MathUtils.clamp(tilt ?? now.tilt, MIN_TILT, MAX_TILT);
+    const z = THREE.MathUtils.clamp(zoom ?? now.zoom, 0.1, 20);
+    sph.set(frameK / (z * Math.tan(rad(camera.fov / 2))), rad(90 - t), rad(turn ?? now.turn));
+    camera.position.copy(controls.target).add(offset.setFromSpherical(sph));
+    controls.update();
+  }
+
+  // Turns the camera to look north (north at the top), keeping tilt and zoom.
+  let turnFrame = 0;
+  function northUp() {
+    cancelAnimationFrame(turnFrame);
+    const from = getCamera().turn;
+    const delta = from > 180 ? 360 - from : -from; // shortest way round
+    if (Math.abs(delta) < 0.1) return;
+    const start = performance.now();
+    const DURATION = 450;
+    const ease = (t) => 1 - (1 - t) ** 3;
+    const stepTurn = (now) => {
+      const t = Math.min(1, (now - start) / DURATION);
+      setCamera({ turn: from + delta * ease(t) });
+      if (t < 1) turnFrame = requestAnimationFrame(stepTurn);
+    };
+    turnFrame = requestAnimationFrame(stepTurn);
+  }
+
+  // Named views: [tilt, turn].
+  const VIEWS = { corner: [32, 335], front: [24, 0], low: [10, 0], top: [89, 0] };
+  function setViewPreset(name) {
+    const [tilt, turn] = VIEWS[name];
+    setCamera({ tilt, turn, zoom: 1 });
+  }
+
   function resetView() {
     resize(); // the view may have just been revealed; frame for its real shape
     const halfY = (maxY * opts.exaggeration) / 2;
     controls.target.set(0, halfY, 0);
-    // A low, three-quarter view, like a drawing of the land, far enough
-    // back that a sphere around the whole area fits the view's shape.
+    // Far enough back that a sphere around the whole area fits the view's shape.
     const radius = Math.hypot(extent.x, extent.z, halfY);
-    const vHalf = THREE.MathUtils.degToRad(camera.fov / 2);
+    const vHalf = rad(camera.fov / 2);
     const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
     const dist = (radius / Math.sin(Math.min(vHalf, hHalf))) * 0.8;
-    const polar = THREE.MathUtils.degToRad(58);
-    const azimuth = THREE.MathUtils.degToRad(-25);
-    camera.position.set(
-      dist * Math.sin(polar) * Math.sin(azimuth),
-      controls.target.y + dist * Math.cos(polar),
-      dist * Math.sin(polar) * Math.cos(azimuth),
-    );
-    controls.update();
+    frameK = dist * Math.tan(vHalf);
+    const [tilt, turn] = VIEWS.corner;
+    setCamera({ tilt, turn, zoom: 1 });
   }
+
+  // Keyboard: arrows turn and tilt (Shift for bigger steps), + and − zoom.
+  renderer.domElement.tabIndex = 0;
+  renderer.domElement.setAttribute("aria-label", "3D view. Arrow keys turn and tilt, plus and minus zoom.");
+  renderer.domElement.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 10 : 2;
+    const c = getCamera();
+    const moves = {
+      ArrowLeft: { turn: c.turn - step },
+      ArrowRight: { turn: c.turn + step },
+      ArrowUp: { tilt: c.tilt + step },
+      ArrowDown: { tilt: c.tilt - step },
+      "+": { zoom: c.zoom * (e.shiftKey ? 1.25 : 1.06) },
+      "=": { zoom: c.zoom * 1.06 },
+      "-": { zoom: c.zoom / (e.shiftKey ? 1.25 : 1.06) },
+    };
+    if (!moves[e.key]) return;
+    e.preventDefault();
+    setCamera(moves[e.key]);
+  });
 
   function resize() {
     const w = container.clientWidth;
@@ -205,6 +359,7 @@ export function createView3D(container) {
     // Line widths are in CSS pixels of the view.
     lineMat.resolution.set(w, h);
     indexMat.resolution.set(w, h);
+    ridgeMat.resolution.set(w, h);
     // Setting the size clears the canvas; draw now rather than next frame,
     // so it never shows blank while the panel is being resized.
     if (visible) {
@@ -336,10 +491,24 @@ export function createView3D(container) {
       applyStyle();
     },
     setOptions(next) {
+      const reshape = SHAPE_OPTS.some((k) => k in next && next[k] !== opts[k]);
       Object.assign(opts, next);
       applyOptions();
+      if (reshape && data) {
+        dirty = true;
+        if (visible) build();
+      }
     },
     resetView,
+    getCamera,
+    setCamera,
+    setViewPreset,
+    northUp,
+    /** Calls fn whenever the camera moves (drag, keys, spin, sliders). Returns an unsubscribe. */
+    onCameraChange(fn) {
+      cameraListeners.add(fn);
+      return () => cameraListeners.delete(fn);
+    },
     /** list: [{ gx, gy, ele, name }], highest first is not required. */
     setPeaks(list, text) {
       peakText = { ...peakText, ...text };

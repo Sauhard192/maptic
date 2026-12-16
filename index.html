@@ -42,7 +42,48 @@
 
       <main class="stage">
         <div id="map"></div>
-        <div class="scene3d" id="scene3d" hidden></div>
+        <div class="scene3d" id="scene3d" hidden>
+          <div class="scene3d-tools">
+            <button type="button" class="ui-button ui-button--secondary icon-button" id="camera-btn" aria-label="Camera" aria-expanded="false" aria-controls="camera-panel" data-tip="Camera">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5h2.2l1.3-2h5l1.3 2H14v7.5H2z" /><circle cx="8" cy="9" r="2.4" /></svg>
+            </button>
+            <button type="button" class="ui-button ui-button--secondary icon-button" id="north-btn" aria-label="North up" data-tip="North up">
+              <svg class="ui-icon compass" viewBox="0 0 16 16" aria-hidden="true"><g class="compass-needle"><path class="compass-north" d="M8 2.25 10.25 8h-4.5z" /><path d="M5.75 8h4.5L8 13.75z" /></g></svg>
+            </button>
+            <div class="camera-panel" id="camera-panel" role="dialog" aria-label="Camera" hidden>
+              <p class="camera-panel-title">Camera</p>
+              <div class="choices camera-views" role="group" aria-label="Views">
+                <button class="choice-option" data-view-preset="corner">Corner</button>
+                <button class="choice-option" data-view-preset="front">Front</button>
+                <button class="choice-option" data-view-preset="low">Low</button>
+                <button class="choice-option" data-view-preset="top">Top</button>
+              </div>
+            <label class="slider-row">
+              <span class="field-label"><span>Tilt</span><span class="field-value" id="cam-tilt-value"></span></span>
+              <input class="control-slider" type="range" min="1" max="89" step="1" value="32" data-camera="tilt" />
+            </label>
+            <label class="slider-row">
+              <span class="field-label"><span>Turn</span><span class="field-value" id="cam-turn-value"></span></span>
+              <input class="control-slider" type="range" min="0" max="359" step="1" value="335" data-camera="turn" />
+            </label>
+            <label class="slider-row">
+              <span class="field-label"><span>Zoom</span><span class="field-value" id="cam-zoom-value"></span></span>
+              <input class="control-slider" type="range" min="-2" max="2" step="0.01" value="0" data-camera="zoom" />
+            </label>
+            <label class="slider-row">
+              <span class="field-label">
+                <span>Field of view</span>
+                <button type="button" class="info" aria-label="About field of view" data-tip="A narrow field of view flattens the land like a long lens; a wide one exaggerates depth. The area keeps its size on screen as you change it."></button>
+                <span class="field-value" id="cam-fov-value"></span>
+              </span>
+              <input class="control-slider" type="range" min="10" max="75" step="1" value="30" data-camera="fov" />
+            </label>
+              <label class="switch-label"><span>Spin</span><input type="checkbox" data-setting3d="spin" /></label>
+              <p class="helper camera-hint">Drag to turn, right-drag to move, scroll to zoom. With the view focused, arrow keys turn and tilt.</p>
+              <button type="button" class="ui-button ui-button--secondary full" id="reset-view">Reset view</button>
+            </div>
+          </div>
+        </div>
         <div class="stage-empty" id="empty3d" hidden>
           <span class="empty-art-slot"></span>
           <p class="stage-empty-title">No area yet</p>
@@ -215,6 +256,26 @@
           </label>
           <div class="field">
             <div class="field-label">
+              <span id="linestyle-label">Lines</span>
+              <button type="button" class="info" aria-label="About line styles" data-tip="Contours join points of equal height. Ridgelines cut the land into parallel slices and draw each slice's profile, like a ridgeline poster."></button>
+            </div>
+            <div class="choices" role="group" aria-labelledby="linestyle-label" data-setting3d="lineStyle">
+              <button class="choice-option" data-value="contours" aria-pressed="true">Contours</button>
+              <button class="choice-option" data-value="ridges" aria-pressed="false">Ridgelines</button>
+            </div>
+          </div>
+          <div id="ridge-options" hidden>
+            <label class="slider-row">
+              <span class="field-label"><span>Ridgelines</span><span class="field-value" id="ridgeCount-value">90</span></span>
+              <input class="control-slider" type="range" min="20" max="240" step="5" value="90" data-setting3d="ridgeCount" />
+            </label>
+            <label class="slider-row">
+              <span class="field-label"><span>Direction</span><span class="field-value" id="ridgeAngle-value">45°</span></span>
+              <input class="control-slider" type="range" min="0" max="175" step="5" value="45" data-setting3d="ridgeAngle" />
+            </label>
+          </div>
+          <div class="field">
+            <div class="field-label">
               <span id="bg-label">Background</span>
               <span class="field-value field-value--quiet" id="bg-name">White</span>
             </div>
@@ -236,9 +297,6 @@
             </span>
             <input type="checkbox" data-setting3d="hideHidden" checked />
           </label>
-          <label class="switch-label"><span>Spin</span><input type="checkbox" data-setting3d="spin" /></label>
-          <p class="helper view3d-hint">Drag to turn, scroll to zoom, right-drag to move.</p>
-          <button type="button" class="ui-button ui-button--secondary full" id="reset-view">Reset view</button>
         </section>
 
         <section class="property-section map-only">

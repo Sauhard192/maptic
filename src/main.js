@@ -947,6 +947,9 @@ const settings3d = {
   spin: false,
   color: "#1f3fe0", // line colour in 3D: blue on white by default
   byHeight: false,
+  lineStyle: "contours",
+  ridgeCount: 90,
+  ridgeAngle: 45,
 };
 
 let last3DArea = null; // the area the 3D camera was last framed on
@@ -977,6 +980,7 @@ async function ensureView3D() {
     view3d = createView3D(scene3dEl);
     view3d.setOptions(settings3d);
     push3DStyle();
+    view3d.onCameraChange(syncCompass);
     sync3D();
     push3DPeaks();
     return view3d;
@@ -1006,7 +1010,24 @@ for (const tab of document.querySelectorAll(".rail-tab")) {
 }
 
 // 3D settings
-for (const input of document.querySelectorAll("[data-setting3d]")) {
+// 3D line style: contours or ridgelines.
+const lineStyleGroup = $('.choices[data-setting3d="lineStyle"]');
+function syncLineStyle() {
+  for (const b of lineStyleGroup.querySelectorAll("[data-value]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.lineStyle));
+  }
+  $("#ridge-options").hidden = settings3d.lineStyle !== "ridges";
+}
+lineStyleGroup.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-value]");
+  if (!b) return;
+  settings3d.lineStyle = b.dataset.value;
+  syncLineStyle();
+  view3d?.setOptions({ lineStyle: settings3d.lineStyle });
+});
+syncLineStyle();
+
+for (const input of document.querySelectorAll("input[data-setting3d]")) {
   const key = input.dataset.setting3d;
   if (input.type === "range") setSlider(input);
   input.addEventListener("input", () => {
@@ -1014,6 +1035,10 @@ for (const input of document.querySelectorAll("[data-setting3d]")) {
     if (key === "exaggeration") {
       setSlider(input);
       $("#exaggeration-value").textContent = `${settings3d.exaggeration}×`;
+    }
+    if (key === "ridgeCount" || key === "ridgeAngle") {
+      setSlider(input);
+      $(`#${key}-value`).textContent = key === "ridgeAngle" ? `${input.value}°` : input.value;
     }
     view3d?.setOptions({ [key]: settings3d[key] });
   });
@@ -1039,6 +1064,59 @@ for (const el of bgSwatches) {
 $("#bg-custom").addEventListener("input", (e) => setBackground(e.target.value));
 syncBgSwatches();
 $("#reset-view").addEventListener("click", () => view3d?.resetView());
+
+// Camera popover: views, tilt, turn, zoom, field of view. Sliders follow
+// the camera as it moves (drag, keys, spin) while the popover is open.
+const cameraBtn = $("#camera-btn");
+const cameraPanel = $("#camera-panel");
+const camInputs = Object.fromEntries([...cameraPanel.querySelectorAll("[data-camera]")].map((el) => [el.dataset.camera, el]));
+let unfollowCamera = null;
+function syncCameraPanel() {
+  if (!view3d || cameraPanel.hidden) return;
+  const c = view3d.getCamera();
+  // Zoom slider is logarithmic: −2…2 is 0.25×…4×.
+  const values = { tilt: Math.round(c.tilt), turn: Math.round(c.turn) % 360, zoom: Math.log2(c.zoom), fov: Math.round(c.fov) };
+  for (const [key, input] of Object.entries(camInputs)) {
+    if (document.activeElement !== input) input.value = values[key];
+    setSlider(input);
+  }
+  $("#cam-tilt-value").textContent = `${values.tilt}°`;
+  $("#cam-turn-value").textContent = `${values.turn}°`;
+  $("#cam-zoom-value").textContent = `${c.zoom.toFixed(2)}×`;
+  $("#cam-fov-value").textContent = `${values.fov}°`;
+}
+function setCameraPanel(open) {
+  cameraPanel.hidden = !open;
+  cameraBtn.setAttribute("aria-expanded", String(open));
+  unfollowCamera?.();
+  unfollowCamera = open && view3d ? view3d.onCameraChange(syncCameraPanel) : null;
+  syncCameraPanel();
+}
+cameraBtn.addEventListener("click", () => setCameraPanel(cameraPanel.hidden));
+for (const [key, input] of Object.entries(camInputs)) {
+  input.addEventListener("input", () => {
+    const v = Number(input.value);
+    view3d?.setCamera({ [key]: key === "zoom" ? 2 ** v : v });
+    syncCameraPanel();
+  });
+}
+for (const b of cameraPanel.querySelectorAll("[data-view-preset]")) {
+  b.addEventListener("click", () => view3d?.setViewPreset(b.dataset.viewPreset));
+}
+// Compass needle: points to north on screen.
+const compassNeedle = $(".compass-needle");
+function syncCompass() {
+  compassNeedle.style.transform = `rotate(${view3d.getCamera().turn.toFixed(1)}deg)`;
+}
+$("#north-btn").addEventListener("click", () => view3d?.northUp());
+
+// Stays open while you work the scene; closes on Esc or a click elsewhere.
+document.addEventListener("pointerdown", (e) => {
+  if (!cameraPanel.hidden && !e.target.closest?.(".scene3d-tools, .scene3d-canvas")) setCameraPanel(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !cameraPanel.hidden) { setCameraPanel(false); cameraBtn.focus(); }
+});
 
 // Map | 3D split: drag the handle between the panels (up/down on phones).
 const stageEl = $(".stage");
