@@ -497,9 +497,8 @@ button:focus-visible, input:focus-visible {
 .field .notice { margin: var(--space-2) 0 0; }
 
 /* Peaks */
-.peak-options { margin-top: var(--control-row-gap); }
 .peak-options[hidden] { display: none; }
-.range-field { margin: var(--space-2) 0 0; }
+.range-field { margin: 0; }
 .peak-count { margin: var(--space-2) 0 0; }
 .link-button {
   padding: 0;
@@ -1133,7 +1132,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   gap: var(--space-2);
 }
 .camera-panel {
-  width: 260px;
+  width: 300px;
   max-height: calc(100% - var(--space-12));
   overflow-y: auto;
   padding: var(--space-3) var(--space-4) var(--space-4);
@@ -1159,3 +1158,84 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .compass-north { fill: var(--danger, #d93a3a); stroke: var(--danger, #d93a3a); }
 #north-btn { order: 0; }
 .scene3d-tools > .camera-panel { order: 1; }
+
+/* ---------- Panel rhythm and accordions ----------
+   One rhythm for every section: 16px between controls, 8px from a label to
+   its control, 20px around each section. Children carry no margins of their
+   own; the stack's gap spaces them. */
+.property-section { padding: var(--space-4) var(--space-5); gap: 0; }
+.stack { display: flex; flex-direction: column; gap: var(--space-4); }
+.stack[hidden] { display: none; }
+.stack > :is(.field, .slider-row, .switch-label, .choices, .helper, .notice, .basemap-cards, .readout, .custom-interval, .ui-button) { margin: 0; }
+.stack > .switch-label { min-height: var(--control-height-default); }
+/* Back-to-back switches read as one group: closer together. */
+.stack > .switch-label + .switch-label { margin-top: calc(var(--space-2) - var(--space-4)); }
+.field-label { margin-bottom: var(--space-2); min-height: 20px; }
+.slider-row .field-label { margin-bottom: var(--space-1); }
+.section-body { padding: var(--space-1) 0 var(--space-2); }
+.section-body[hidden] { display: none; }
+
+.section-title { margin: 0; }
+.section-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: calc(100% + var(--space-4));
+  min-height: var(--control-height-comfortable);
+  margin: 0 calc(var(--space-2) * -1);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.section-toggle:hover { background: var(--surface-hover-subtle); }
+.section-toggle .section-chevron {
+  margin-left: auto;
+  color: var(--text-secondary);
+  transition: transform var(--duration-hover) var(--ease-standard);
+}
+.section-toggle[aria-expanded="false"] .section-chevron { transform: rotate(-90deg); }
+.section-toggle:focus-visible { outline: 2px solid var(--action-primary); outline-offset: -2px; }
+
+/* Orbit: X/Y/Z fields, a dial (ring = turn, globe = tilt) and Reset. */
+.camera-orbit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.camera-axes { display: grid; gap: var(--space-2); }
+.camera-axes label { display: flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-label-size); }
+.camera-axes span { width: 10px; }
+.camera-num {
+  width: 52px;
+  height: 28px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-control);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-label-size);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+.camera-num::-webkit-inner-spin-button, .camera-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.camera-num:focus-visible { outline: 2px solid var(--action-primary); outline-offset: 0; }
+.orbit-dial { width: 96px; height: 96px; flex: none; touch-action: none; cursor: grab; overflow: visible; }
+.orbit-dial.is-dragging { cursor: grabbing; }
+.orbit-ring { fill: none; stroke: var(--border-default); stroke-width: 1.5; }
+.orbit-sphere { fill: var(--surface-control); stroke: var(--brand-200, #c7dbff); stroke-width: 1.25; }
+.orbit-meridian, .orbit-equator { fill: none; stroke: var(--brand-200, #c7dbff); stroke-width: 1.25; }
+.orbit-pole, .orbit-handle { fill: var(--brand-300, #94bbff); stroke: var(--surface-panel); stroke-width: 1.5; }
+.orbit-dial:hover .orbit-pole, .orbit-dial:hover .orbit-handle,
+.orbit-dial.is-dragging :is(.orbit-pole, .orbit-handle) { fill: var(--brand-500); }
+.camera-reset { margin-left: auto; }
+
+/* A switch that heads its own options sits with them as one group. */
+.stack > .switch-label + .stack { margin-top: calc(var(--space-2) - var(--space-4)); }

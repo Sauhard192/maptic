@@ -53,7 +53,8 @@ export function createView3D(container) {
 
   let data = null;
   let dirty = false;
-  let reframe = false; // frame the camera on the next build (a new area)
+  let reframe = false;
+  let framed = false; // the camera has been framed once; later areas keep its angle // frame the camera on the next build (a new area)
   let visible = false;
   let frame = 0;
   let surface = null;
@@ -78,9 +79,10 @@ export function createView3D(container) {
     lineStyle: "contours", // "contours" | "ridges" (parallel profile lines)
     ridgeCount: 90, // ridgelines across the area
     ridgeAngle: 45, // their direction, in degrees from east
+    edgeFade: 0, // 0 = off; else the share of the area (from each edge) where lines dissolve
   };
   // Options that change the lines themselves (the rest only restyle them).
-  const SHAPE_OPTS = ["lineStyle", "ridgeCount", "ridgeAngle"];
+  const SHAPE_OPTS = ["lineStyle", "ridgeCount", "ridgeAngle", "edgeFade"];
   let style = { color: "#ffffff", width: 1, indexWidth: 2.25, byHeight: false, colorFor: () => "#ffffff" };
 
   function clear() {
@@ -102,6 +104,26 @@ export function createView3D(container) {
     terrain.add(obj);
     return obj;
   }
+
+  // Edge fade: toward the area's edges, lines break into dashes that get
+  // shorter and further apart, so the drawing dissolves rather than stopping
+  // at a hard cut. Returns keep(gx, gy, along, seed), or null when off.
+  function makeFade(W, H) {
+    if (!opts.edgeFade) return null;
+    const width = (opts.edgeFade * Math.min(W, H)) / 2;
+    const period = Math.max(W, H) / 70; // dash + gap length, in grid cells
+    const keep = (gx, gy, along, seed) => {
+      const d = Math.min(gx, W - 1 - gx, gy, H - 1 - gy) / width;
+      if (d >= 1) return true;
+      if (d <= 0) return false;
+      const duty = d * d * (3 - 2 * d); // smooth: long dashes inside, short near the edge
+      return (along / period + seed) % 1 < duty;
+    };
+    keep.piece = period / 8; // longest piece a segment is cut into
+    return keep;
+  }
+  // Spreads dash phases so neighbouring lines don't break in step.
+  const phase = (n) => (n * 0.6180339887) % 1;
 
   // Ridgelines: the land cut into parallel slices at opts.ridgeAngle, each
   // slice drawn as a profile line at the land's height.
@@ -131,7 +153,9 @@ export function createView3D(container) {
     const step = Math.max(0.5, Math.max(W, H) / 500); // sample spacing along a slice
     const c = new THREE.Color();
     const inside = (gx, gy) => gx >= 0 && gy >= 0 && gx <= W - 1 && gy <= H - 1;
+    const fade = makeFade(W, H);
     for (let k = 0; k < count; k++) {
+      const seed = phase(k);
       const t = -half + ((k + 0.5) / count) * 2 * half;
       let prev = null;
       for (let u = -reach; u <= reach + step; u += step) {
@@ -140,7 +164,8 @@ export function createView3D(container) {
         if (!inside(gx, gy)) { prev = null; continue; }
         const e = height(gx, gy);
         const p = [X(gx), Y(e), Z(gy), e];
-        if (prev) {
+        const keep = !fade || fade(gx - (dx * step) / 2, gy - (dy * step) / 2, u - step / 2, seed);
+        if (prev && keep) {
           set.pos.push(prev[0], prev[1], prev[2], p[0], p[1], p[2]);
           const ca = c.set(style.byHeight ? style.colorFor(prev[3]) : style.color);
           set.col.push(ca.r, ca.g, ca.b);
@@ -212,16 +237,34 @@ export function createView3D(container) {
       // Contours: one segment list for regular lines, one for bold (index) lines.
       const sets = { normal: { pos: [], col: [] }, index: { pos: [], col: [] } };
       const c = new THREE.Color();
+      const fade = makeFade(W, H);
+      let lineNo = 0;
       for (const { level, lines: polylines, index } of levels) {
         const set = index ? sets.index : sets.normal;
         const y = Y(level);
         c.set(style.byHeight ? style.colorFor(level) : style.color);
+        const push = (x0, z0, x1, z1) => {
+          set.pos.push(X(x0), y, Z(z0), X(x1), y, Z(z1));
+          set.col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+        };
         for (const line of polylines) {
+          const seed = phase(lineNo++);
+          let along = 0;
           for (let i = 0; i < line.length - 1; i++) {
             const [x0, z0] = line[i];
             const [x1, z1] = line[i + 1];
-            set.pos.push(X(x0), y, Z(z0), X(x1), y, Z(z1));
-            set.col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+            if (!fade) { push(x0, z0, x1, z1); continue; }
+            // Cut into short pieces so dashes can start and stop mid-segment.
+            const len = Math.hypot(x1 - x0, z1 - z0);
+            const n = Math.max(1, Math.ceil(len / fade.piece));
+            for (let j = 0; j < n; j++) {
+              const a = j / n;
+              const b = (j + 1) / n;
+              const m = (a + b) / 2;
+              if (!fade(x0 + (x1 - x0) * m, z0 + (z1 - z0) * m, along + len * m, seed)) continue;
+              push(x0 + (x1 - x0) * a, z0 + (z1 - z0) * a, x0 + (x1 - x0) * b, z0 + (z1 - z0) * b);
+            }
+            along += len;
           }
         }
       }
@@ -265,6 +308,12 @@ export function createView3D(container) {
   const offset = new THREE.Vector3();
   let frameK = SIZE * 2 * Math.tan(rad(15)); // distance × tan(fov/2) when framed
   const cameraListeners = new Set();
+  let roll = 0; // degrees the view is turned about its own axis
+  // OrbitControls re-aims the camera on every update; turn it about its axis after.
+  function updateControls() {
+    controls.update();
+    if (roll) camera.rotateZ(rad(roll));
+  }
   controls.addEventListener("change", () => { for (const fn of cameraListeners) fn(); });
 
   function getCamera() {
@@ -274,11 +323,13 @@ export function createView3D(container) {
       turn: (deg(sph.theta) % 360 + 360) % 360,
       zoom: frameK / (sph.radius * Math.tan(rad(camera.fov / 2))),
       fov: camera.fov,
+      roll,
     };
   }
 
-  function setCamera({ tilt, turn, zoom, fov } = {}) {
+  function setCamera({ tilt, turn, zoom, fov, roll: nextRoll } = {}) {
     const now = getCamera();
+    if (nextRoll != null) roll = THREE.MathUtils.clamp(nextRoll, -180, 180);
     if (fov != null) {
       camera.fov = THREE.MathUtils.clamp(fov, 10, 90);
       camera.updateProjectionMatrix();
@@ -287,7 +338,8 @@ export function createView3D(container) {
     const z = THREE.MathUtils.clamp(zoom ?? now.zoom, 0.1, 20);
     sph.set(frameK / (z * Math.tan(rad(camera.fov / 2))), rad(90 - t), rad(turn ?? now.turn));
     camera.position.copy(controls.target).add(offset.setFromSpherical(sph));
-    controls.update();
+    updateControls();
+    if (nextRoll != null) for (const fn of cameraListeners) fn(); // roll alone doesn't move the camera
   }
 
   // Turns the camera to look north (north at the top), keeping tilt and zoom.
@@ -312,10 +364,13 @@ export function createView3D(container) {
   const VIEWS = { corner: [32, 335], front: [24, 0], low: [10, 0], top: [89, 0] };
   function setViewPreset(name) {
     const [tilt, turn] = VIEWS[name];
-    setCamera({ tilt, turn, zoom: 1 });
+    setCamera({ tilt, turn, zoom: 1, roll: 0 });
   }
 
-  function resetView() {
+  // Frames the area. A new area keeps your camera (tilt, turn, zoom, field
+  // of view); Reset view (keepAngle false) goes back to the corner view.
+  function resetView({ keepAngle = false } = {}) {
+    const kept = keepAngle ? getCamera() : null;
     resize(); // the view may have just been revealed; frame for its real shape
     const halfY = (maxY * opts.exaggeration) / 2;
     controls.target.set(0, halfY, 0);
@@ -325,8 +380,12 @@ export function createView3D(container) {
     const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
     const dist = (radius / Math.sin(Math.min(vHalf, hHalf))) * 0.8;
     frameK = dist * Math.tan(vHalf);
+    if (kept) {
+      setCamera(kept);
+      return;
+    }
     const [tilt, turn] = VIEWS.corner;
-    setCamera({ tilt, turn, zoom: 1 });
+    setCamera({ tilt, turn, zoom: 1, roll: 0 });
   }
 
   // Keyboard: arrows turn and tilt (Shift for bigger steps), + and − zoom.
@@ -467,7 +526,7 @@ export function createView3D(container) {
 
   function loop() {
     frame = requestAnimationFrame(loop);
-    controls.update();
+    updateControls();
     renderer.render(scene, camera);
     placePeaks();
   }
@@ -483,7 +542,7 @@ export function createView3D(container) {
       if (newArea && next) reframe = true;
       if (visible) {
         build();
-        if (reframe) { reframe = false; resetView(); }
+        if (reframe) { reframe = false; resetView({ keepAngle: framed }); framed = true; }
       }
     },
     setStyle(next) {
@@ -519,7 +578,7 @@ export function createView3D(container) {
       visible = true;
       resize();
       if (dirty) build();
-      if (reframe && data) { reframe = false; resetView(); }
+      if (reframe && data) { reframe = false; resetView({ keepAngle: framed }); framed = true; }
       cancelAnimationFrame(frame);
       loop();
     },

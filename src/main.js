@@ -451,7 +451,6 @@ async function loadPeaks() {
     }
     ui.peaks = { key, list, source };
     ui.peaksFailed = null;
-    settings.peakMin = settings.peakMax = null; // new area: show its full range
     applyPeaks();
   } catch (err) {
     if (err.name === "AbortError") return;
@@ -613,10 +612,17 @@ function finestInterval() {
   return m;
 }
 
-function effectiveInterval() {
+// The spacing you chose, kept as is from area to area.
+function chosenInterval() {
   if (settings.interval === "auto") return ui.grid ? autoInterval(ui.grid) : null;
   if (settings.interval === "custom") return settings.customInterval;
   return settings.interval;
+}
+// The spacing actually drawn: your choice, or Auto where it's too fine for
+// this area (your choice comes back on an area that allows it).
+function effectiveInterval() {
+  const m = chosenInterval();
+  return tooFine(m) ? autoInterval(ui.grid) : m;
 }
 
 // Re-traces contours from the cached grid (interval, smoothing, index changes).
@@ -624,14 +630,8 @@ function rebuild() {
   const grid = ui.grid;
   if (!grid) return;
   const { indexEvery } = settings;
-  // A new area can make the chosen spacing too fine: go back to Auto rather than fail.
-  let fellBack = null;
-  if (settings.interval !== "auto" && tooFine(effectiveInterval())) {
-    fellBack = effectiveInterval();
-    settings.interval = "auto";
-    intervalSelect.set("auto");
-    $("#custom-interval").hidden = true;
-  }
+  // A new area can make the chosen spacing too fine: draw Auto for now rather than fail.
+  const fellBack = settings.interval !== "auto" && tooFine(chosenInterval()) ? chosenInterval() : null;
   const interval = effectiveInterval();
   intervalSelect.refresh();
   const notice = $("#interval-notice");
@@ -649,7 +649,7 @@ function rebuild() {
   if (n > DENSE_LEVELS) notice.textContent = `${n} levels: lines may crowd together. A wider spacing reads better here.`;
   if (fellBack != null) {
     notice.hidden = false;
-    notice.textContent = `${fellBack} m is too fine for this area's height range, so spacing is back on Auto.`;
+    notice.textContent = `${fellBack} m is too fine for this area's height range, so it's drawn at ${interval} m. Your ${fellBack} m comes back on an area that allows it.`;
   }
 
   if (ui.smoothedPasses !== settings.smoothing) {
@@ -950,6 +950,7 @@ const settings3d = {
   lineStyle: "contours",
   ridgeCount: 90,
   ridgeAngle: 45,
+  edgeFade: 0,
 };
 
 let last3DArea = null; // the area the 3D camera was last framed on
@@ -1036,6 +1037,11 @@ for (const input of document.querySelectorAll("input[data-setting3d]")) {
       setSlider(input);
       $("#exaggeration-value").textContent = `${settings3d.exaggeration}×`;
     }
+    if (key === "edgeFade") {
+      setSlider(input);
+      const v = settings3d.edgeFade;
+      $("#edgeFade-value").textContent = v === 0 ? "Off" : v <= 0.2 ? "Subtle" : v <= 0.4 ? "Medium" : "Strong";
+    }
     if (key === "ridgeCount" || key === "ridgeAngle") {
       setSlider(input);
       $(`#${key}-value`).textContent = key === "ridgeAngle" ? `${input.value}°` : input.value;
@@ -1075,13 +1081,12 @@ function syncCameraPanel() {
   if (!view3d || cameraPanel.hidden) return;
   const c = view3d.getCamera();
   // Zoom slider is logarithmic: −2…2 is 0.25×…4×.
-  const values = { tilt: Math.round(c.tilt), turn: Math.round(c.turn) % 360, zoom: Math.log2(c.zoom), fov: Math.round(c.fov) };
+  const values = { zoom: Math.log2(c.zoom), fov: Math.round(c.fov) };
   for (const [key, input] of Object.entries(camInputs)) {
     if (document.activeElement !== input) input.value = values[key];
     setSlider(input);
   }
-  $("#cam-tilt-value").textContent = `${values.tilt}°`;
-  $("#cam-turn-value").textContent = `${values.turn}°`;
+  syncOrbit(c);
   $("#cam-zoom-value").textContent = `${c.zoom.toFixed(2)}×`;
   $("#cam-fov-value").textContent = `${values.fov}°`;
 }
@@ -1100,13 +1105,74 @@ for (const [key, input] of Object.entries(camInputs)) {
     syncCameraPanel();
   });
 }
+// Orbit: X = tilt from straight down (−89…−1), Y = turn (−180…180, 0 = north), Z = roll.
+const axisInputs = Object.fromEntries([...cameraPanel.querySelectorAll("[data-axis]")].map((el) => [el.dataset.axis, el]));
+const signedTurn = (t) => ((Math.round(t) + 540) % 360) - 180;
+function syncOrbit(c) {
+  const axes = { x: Math.round(c.tilt - 90), y: signedTurn(c.turn), z: Math.round(c.roll) };
+  for (const [k, input] of Object.entries(axisInputs)) {
+    if (document.activeElement !== input) input.value = axes[k];
+  }
+  // Ring handle sits at the turn; the globe's pole and equator show the tilt.
+  const a = (c.turn * Math.PI) / 180;
+  const handle = $(".orbit-handle");
+  handle.setAttribute("cx", (50 + 44 * Math.sin(a)).toFixed(2));
+  handle.setAttribute("cy", (50 - 44 * Math.cos(a)).toFixed(2));
+  const fromTop = ((90 - c.tilt) * Math.PI) / 180;
+  $(".orbit-pole").setAttribute("cy", (50 - 30 * Math.sin(fromTop)).toFixed(2));
+  $(".orbit-equator").setAttribute("ry", (30 * Math.cos(fromTop)).toFixed(2));
+  $(".orbit-globe").setAttribute("transform", `rotate(${c.roll.toFixed(1)} 50 50)`);
+}
+for (const [k, input] of Object.entries(axisInputs)) {
+  input.addEventListener("input", () => {
+    const v = Number(input.value);
+    if (!Number.isFinite(v) || input.value === "" || input.value === "-") return;
+    view3d?.setCamera(k === "x" ? { tilt: v + 90 } : k === "y" ? { turn: (v + 360) % 360 } : { roll: v });
+  });
+  input.addEventListener("change", () => syncCameraPanel());
+}
+{
+  const dial = $("#orbit-dial");
+  let mode = null;
+  const toDial = (e) => {
+    const r = dial.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 };
+  };
+  const drag = (e) => {
+    if (!view3d) return;
+    const p = toDial(e);
+    if (mode === "turn") {
+      const turn = (Math.atan2(p.x - 50, -(p.y - 50)) * 180) / Math.PI;
+      view3d.setCamera({ turn: (turn + 360) % 360 });
+    } else {
+      // The pole follows the pointer: higher on the globe = closer to the ground.
+      const up = Math.min(0.9998, Math.max(0.0175, (50 - p.y) / 30));
+      view3d.setCamera({ tilt: 90 - (Math.asin(up) * 180) / Math.PI });
+    }
+  };
+  dial.addEventListener("pointerdown", (e) => {
+    const p = toDial(e);
+    mode = Math.hypot(p.x - 50, p.y - 50) > 36 ? "turn" : "tilt";
+    dial.setPointerCapture(e.pointerId);
+    dial.classList.add("is-dragging");
+    drag(e);
+  });
+  dial.addEventListener("pointermove", (e) => { if (dial.hasPointerCapture(e.pointerId)) drag(e); });
+  const end = () => { mode = null; dial.classList.remove("is-dragging"); };
+  dial.addEventListener("pointerup", end);
+  dial.addEventListener("lostpointercapture", end);
+}
+// Reset the angle only (the corner view); zoom and field of view stay.
+$("#orbit-reset").addEventListener("click", () => view3d?.setCamera({ tilt: 32, turn: 335, roll: 0 }));
+
 for (const b of cameraPanel.querySelectorAll("[data-view-preset]")) {
   b.addEventListener("click", () => view3d?.setViewPreset(b.dataset.viewPreset));
 }
 // Compass needle: points to north on screen.
 const compassNeedle = $(".compass-needle");
 function syncCompass() {
-  compassNeedle.style.transform = `rotate(${view3d.getCamera().turn.toFixed(1)}deg)`;
+  const c = view3d.getCamera();
+  compassNeedle.style.transform = `rotate(${(c.turn + c.roll).toFixed(1)}deg)`;
 }
 $("#north-btn").addEventListener("click", () => view3d?.northUp());
 
@@ -1455,3 +1521,24 @@ function syncBoldWidth() {
   input.closest(".slider-row").classList.toggle("is-disabled", off);
 }
 syncBoldWidth();
+
+/* ---------- Panel sections: accordions, remembered between visits ---------- */
+{
+  const KEY = "maptic:collapsed";
+  const collapsed = new Set(JSON.parse(localStorage.getItem(KEY) || "[]"));
+  for (const toggle of document.querySelectorAll(".section-toggle")) {
+    const body = document.getElementById(toggle.getAttribute("aria-controls"));
+    const set = (open) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      body.hidden = !open;
+    };
+    set(!collapsed.has(body.id));
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      set(open);
+      if (open) collapsed.delete(body.id);
+      else collapsed.add(body.id);
+      localStorage.setItem(KEY, JSON.stringify([...collapsed]));
+    });
+  }
+}
