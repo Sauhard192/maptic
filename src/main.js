@@ -1528,7 +1528,18 @@ function setPlacePin(place) {
   el.className = "place-pin";
   el.innerHTML = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 31s10-10.2 10-18.5C22 6.4 17.5 2 12 2S2 6.4 2 12.5C2 20.8 12 31 12 31z"/><circle cx="12" cy="12.5" r="4"/></svg><span></span>`;
   el.querySelector("span").textContent = place.name;
-  el.setAttribute("aria-label", place.name);
+  el.setAttribute("aria-label", `${place.name}: click to keep it as a pin`);
+  el.setAttribute("role", "button");
+  el.title = "Click to keep it as a pin";
+  // Clicking it keeps the place as one of your pins, named after it.
+  el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setPlacePin(null);
+    searchInput.value = "";
+    addPin({ lat, lng: lon }, place.name);
+    openMapEditor(pins.at(-1));
+    setStatus(`${place.name} added to your pins`);
+  });
   placePin = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([lon, lat]).addTo(map);
   placePin.place = { name: place.name, bounds: b, lat, lon };
 }
