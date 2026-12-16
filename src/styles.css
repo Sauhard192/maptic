@@ -1489,7 +1489,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   width: 0; height: 0; justify-content: flex-end;
 }
 .pin3d[hidden] { display: none; }
-.pin3d img { width: 26px; height: 26px; flex: none; }
+.pin3d img { width: 26px; height: 26px; flex: none; pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-user-drag: none; user-select: none; }
 .pin3d-label {
   margin-bottom: 2px; white-space: nowrap; color: var(--peak-ink); font: 600 11px/1.2 Inter, sans-serif;
   text-shadow: 0 0 2px var(--peak-halo), 0 0 2px var(--peak-halo), 0 0 3px var(--peak-halo);

@@ -886,6 +886,31 @@ export function createView3D(container) {
     turnFrame = requestAnimationFrame(stepTurn);
   }
 
+  // Glides the camera to look at a scene point, keeping tilt and turn and
+  // zooming in (twice as close each time, at least 4×). Pins use it.
+  let flyFrame = 0;
+  function flyTo(x, y, z) {
+    cancelAnimationFrame(flyFrame);
+    cancelAnimationFrame(turnFrame);
+    const from = controls.target.clone();
+    const to = new THREE.Vector3(x, y, z);
+    const start = getCamera();
+    const endZoom = THREE.MathUtils.clamp(Math.max(start.zoom * 2, 4), ZOOM_MIN, ZOOM_MAX);
+    const t0 = performance.now();
+    const DURATION = 700;
+    const ease = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+    const step = (now) => {
+      const k = ease(Math.min(1, (now - t0) / DURATION));
+      controls.target.lerpVectors(from, to, k);
+      // Zoom on a log scale, so the speed feels even.
+      setCamera({ zoom: start.zoom * (endZoom / start.zoom) ** k });
+      if (k < 1) flyFrame = requestAnimationFrame(step);
+    };
+    flyFrame = requestAnimationFrame(step);
+  }
+  // A grab of the view stops the glide.
+  renderer.domElement.addEventListener("pointerdown", () => cancelAnimationFrame(flyFrame), { capture: true });
+
   // Named views: [tilt, turn].
   const VIEWS = { corner: [32, 335], front: [24, 0], low: [10, 0], top: [89, 0] };
   function setViewPreset(name) {
@@ -999,6 +1024,14 @@ export function createView3D(container) {
     return out;
   }
 
+  function flyToPin(p) {
+    if (!toScene) return;
+    const x = toScene.X(p.gx);
+    const z = toScene.Z(p.gy);
+    const ground = heightAt(x, z);
+    if (ground != null) flyTo(x, ground, z);
+  }
+
   // Screen point of a scene point, or null if a hill hides it or it's off screen.
   function projectGround(x, y, z, w, h) {
     const cam = camera.position;
@@ -1084,6 +1117,15 @@ export function createView3D(container) {
       const label = Object.assign(document.createElement("div"), { className: "pin3d-label", textContent: p.label });
       label.hidden = !p.label;
       el.append(label, img);
+      // Double-click or double-tap a pin to fly to it.
+      img.title = p.label ? `${p.label}: double-click to go there` : "Double-click to go there";
+      let lastTap = 0;
+      img.addEventListener("pointerup", (e) => {
+        if (e.timeStamp - lastTap < 350) {
+          lastTap = 0;
+          flyToPin(p);
+        } else lastTap = e.timeStamp;
+      });
       pinLayer.append(el);
       p.el = el;
       p.img = new Image();
