@@ -1007,6 +1007,11 @@ export function createView3D(container) {
       out.height = renderer.domElement.height;
       const ctx = out.getContext("2d");
       ctx.drawImage(renderer.domElement, 0, 0);
+      // Back to screen size straight away: the live view keeps drawing
+      // every frame, and must not do so at export size while encoding.
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(w, h, false);
+      renderer.render(scene, camera);
       const { ink, halo } = peakInk();
       ctx.scale(k, k);
       ctx.textAlign = "center";
@@ -1034,11 +1039,7 @@ export function createView3D(container) {
           y += 12;
         }
       }
-      const blob = await new Promise((r) => out.toBlob(r, "image/png"));
-      renderer.setPixelRatio(ratio);
-      renderer.setSize(w, h, false);
-      renderer.render(scene, camera);
-      return blob;
+      return new Promise((r) => out.toBlob(r, "image/png"));
     },
   };
 }

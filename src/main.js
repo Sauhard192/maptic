@@ -1386,7 +1386,12 @@ exportMenu.addEventListener("click", async (e) => {
   };
   const name = exportName();
   if (app.dataset.view === "3d") {
-    if (item.dataset.export === "png" && view3d) download(await view3d.toPng(), `${name}-3d.png`);
+    if (item.dataset.export === "png" && view3d) {
+      setStatus("Rendering the 3D view…", "busy");
+      await nextFrame(); // let the status show before the heavy render
+      download(await view3d.toPng(), `${name}-3d.png`);
+      setStatus("PNG ready");
+    }
     if (item.dataset.export === "svg" && view3d && settings3d.lineStyle === "dither") {
       setStatus("Dither is a pixel pattern: export it as PNG");
       return;
