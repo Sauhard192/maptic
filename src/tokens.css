@@ -1,0 +1,248 @@
+/* Kinet design contract. Foundations describe values; roles describe intent.
+   Component CSS consumes roles. Artwork/document values remain independent. */
+:root {
+  /* 1. Foundations — color */
+  /* Refactoring UI palette: every shade is defined here up front, so no
+     colour is mixed on the fly. Scales run 100 (lightest, tinted
+     backgrounds) to 900 (darkest, text); 500 is the base that works as a
+     button background. Saturation rises toward the light and dark ends so
+     those shades don't wash out. Not every shade is used yet; the full
+     scale is there to pick from instead of inventing new values. */
+
+  /* Cool greys: one blue-leaning hue (~218°), no true black. */
+  --neutral-0: #ffffff;
+  --neutral-50: #f8f9fb;
+  --neutral-100: #f0f2f5;
+  --neutral-200: #e6e9ee;
+  --neutral-300: #dfe3e9;
+  --neutral-400: #b3bac6;
+  --neutral-500: #8a92a0;
+  --neutral-600: #606775;
+  --neutral-700: #434a57;
+  --neutral-800: #262a32;
+  --neutral-900: #101318;
+
+  /* Brand blue, matched to the landing site (#1668f2 base, #0e58d4 hover,
+     #eaf2ff tint). */
+  --brand-100: #eaf2ff;
+  --brand-200: #c9ddff;
+  --brand-300: #96bcff;
+  --brand-400: #5a93fa;
+  --brand-500: #1668f2;
+  --brand-600: #0e58d4;
+  --brand-700: #0b47ad;
+  --brand-800: #0b3a88;
+  --brand-900: #0a2b63;
+
+  /* Status colours: fewer shades, used sparingly. */
+  --red-100: #fde8ea;
+  --red-300: #f4a3ab;
+  --red-500: #e03a4b;
+  --red-700: #b42332;
+  --red-900: #6e1520;
+  --amber-100: #ffe5c7;
+  --amber-300: #fcc55a;
+  --amber-500: #f9aa00;
+  --amber-700: #b5700a;
+  --amber-900: #6b4510;
+  --green-100: #dcf5e6;
+  --green-300: #8fdcaf;
+  --green-500: #2fa86a;
+  --green-700: #1c7a4c;
+  --green-900: #0f4a2e;
+  /* Favourite hearts: a soft, friendly pink, kept apart from error red. */
+  --pink-100: #ffe9ed;
+  --pink-400: #ff5c72;
+  --pink-500: #f03a55;
+
+  --alpha-backdrop: #15182066;
+  --alpha-grid: #737a8830;
+  --alpha-shadow: #15182012;
+  --alpha-shadow-strong: #1518201f;
+
+  /* Foundations — spacing. 1/2px are optical; 10px is compact row spacing. */
+  --space-0: 0;
+  --space-0-25: 1px;
+  --space-0-50: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-2-50: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Foundations — type */
+  --font-family-sans: "Inter", Arial, sans-serif;
+  --font-size-11: 11px;
+  --font-size-12: 12px;
+  --font-size-13: 13px;
+  --font-size-16: 16px;
+  --font-size-20: 20px;
+  --font-size-24: 24px;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --line-height-helper: 1.4;
+  --line-height-body: 1.5;
+  --line-height-relaxed: 1.7;
+  --line-height-normal: 1.4;
+  --tracking-normal: 0;
+  --tracking-heading: -0.02em;
+  --tracking-display: -0.04em;
+
+  /* Foundations — shape and motion */
+  --curve-2: 2px;
+  --curve-4: 4px;
+  --curve-8: 8px;
+  --curve-12: 12px;
+  --curve-16: 16px;
+  --border-width-default: 1px;
+  --border-width-focus: 2px;
+  --duration-hover: 0.15s;
+  --duration-press: 0.12s;
+  --duration-enter: 0.22s;
+  --duration-settle: 0.35s;
+  --delay-enter-step: 0.08s;
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-settle: cubic-bezier(0.22, 1.12, 0.36, 1);
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --opacity-disabled: 0.3;
+  --opacity-secondary: 0.75;
+
+  /* 2. Semantic roles — surfaces and interaction states */
+  --surface-workspace: var(--neutral-100);
+  --surface-panel: var(--neutral-0);
+  --surface-control: var(--neutral-100);
+  --surface-hover: var(--neutral-200);
+  --surface-hover-subtle: var(--neutral-50);
+  --surface-selected: var(--neutral-0);
+  --surface-preview: var(--neutral-900);
+  --surface-backdrop: var(--alpha-backdrop);
+  --text-primary: var(--neutral-900);
+  --text-secondary: var(--neutral-600);
+  --text-inverse: var(--neutral-0);
+  --text-selected: var(--neutral-900);
+  --border-default: var(--neutral-300);
+  /* Quiet dividers between groups, e.g. Properties sections. */
+  --border-subtle: var(--neutral-200);
+  --border-hover: var(--neutral-400);
+  --border-selected: var(--neutral-900);
+  --border-focus: var(--neutral-600);
+  --border-emphasis: var(--neutral-500);
+  /* Brand colour marks the main action on a screen (primary buttons). */
+  --action-primary: var(--brand-500);
+  --action-primary-hover: var(--brand-600);
+  /* Tonal: light brand fill for important "add content" actions that sit
+     below the main action (Upload images, Add logo, Upload background). */
+  --action-tonal: var(--brand-100);
+  --action-tonal-hover: var(--brand-200);
+  --text-on-tonal: var(--brand-700);
+  --icon-on-tonal: var(--brand-500);
+  /* Neutral "on" state for controls: slider fills, switches, checkboxes,
+     selected pills and drag insertion lines. Selection stays neutral. */
+  --control-active: var(--neutral-900);
+  /* The current page in the home sidebar and the phone bottom bar. */
+  --surface-nav-selected: var(--brand-100);
+  --text-nav-selected: var(--brand-700);
+  --icon-nav-selected: var(--brand-500);
+  --control-active-hover: var(--neutral-700);
+  /* Stage selection (logo bounding box, handles, snap guides). Blue so it
+     reads against any composition and is never mistaken for content. */
+  --stage-selection: #2f7bff;
+  /* Logo margin edge, shown while the logo is being moved. */
+  --stage-margin: #ff3b30;
+  --favorite: var(--pink-400);
+  --favorite-strong: var(--pink-500);
+  --favorite-surface: var(--pink-100);
+  --feedback-danger: var(--red-700);
+  --icon-warning: var(--amber-500);
+  --surface-banner-action-hover: color-mix(in srgb, var(--neutral-900) 8%, transparent);
+  --surface-warning: var(--amber-100);
+  /* Darkest amber on the lightest: 7:1 (the old orange text was 2.3:1). */
+  --text-on-warning: var(--amber-900);
+  --feedback-success: var(--green-700);
+  --scrollbar-thumb: var(--neutral-300);
+  --canvas-grid: var(--alpha-grid);
+
+  /* Semantic roles — typography, completed by classes in styles.css.
+     Six sizes in all; hierarchy within the compact UI sizes comes from
+     weight and colour rather than one-pixel size steps. */
+  --text-caption-size: var(--font-size-11);
+  --text-label-size: var(--font-size-12);
+  --text-body-size: var(--font-size-13);
+  --text-title-size: var(--font-size-13);
+  --text-input-mobile-size: var(--font-size-16);
+  --text-heading-size: var(--font-size-20);
+  --text-display-size: var(--font-size-24);
+
+  /* Semantic roles — shape, elevation, stacking */
+  --radius-detail: var(--curve-2);
+  --radius-small: var(--curve-4);
+  --radius-control: var(--curve-8);
+  --radius-button: var(--curve-12);
+  --radius-card: var(--curve-8);
+  --radius-canvas: var(--curve-12);
+  --radius-panel: var(--curve-16);
+  --radius-pill: 999px;
+  --radius-round: 50%;
+
+  --shadow-canvas: 0 2px 8px var(--alpha-shadow), 0 12px 32px var(--alpha-shadow);
+  --shadow-control: 0 1px 3px var(--alpha-shadow);
+  --shadow-dialog: 0 24px 80px var(--alpha-backdrop);
+  --shadow-toast: 0 8px 32px var(--alpha-shadow);
+  /* Floating menus, tooltips, pickers and toasts: a faint ring outlines
+     them in place of a border, the blur lifts them off what's below. */
+  --shadow-popover: 0 0 0 1px var(--alpha-shadow), 0 4px 12px var(--alpha-shadow), 0 12px 32px var(--alpha-shadow-strong);
+  
+  --z-index-raised: 3;
+  --z-index-toast: 8;
+
+  /* Semantic roles — compact desktop density and shared panel layout */
+  --slot-count-width: 24px;
+  --button-height-sm: 28px;
+  --button-height-md: 32px;
+  --button-height-lg: 44px;
+  /* Full-width action buttons in the side panels (Add logo, Upload images…). */
+  --button-height-panel: 40px;
+  --control-height-small: 24px;
+  --control-size-close: var(--control-height-touch);
+  --icon-size-close: 24px;
+  --control-height-default: 28px;
+  --control-height-comfortable: 32px;
+  --control-height-touch: 44px;
+  --control-padding-inline: var(--space-2);
+  --control-padding-block: var(--space-1);
+  --control-row-gap: var(--space-2-50);
+  --panel-heading-padding: var(--space-4);
+  --panel-content-padding: var(--space-4);
+  --panel-section-gap: var(--space-4);
+  --panel-scroll-inset-inline: var(--space-1);
+  --panel-scroll-inset-block: var(--space-2);
+  --layout-mobile-bar-height: 54px;
+  /* The home page's phone bottom bar: a little taller than the editor's,
+     so the selected item's fill has room around it. */
+  --home-bar-height: 64px;
+  --icon-size-status: 5px;
+  --icon-size-frame: 20px;
+  --icon-size-small: 12px;
+  --icon-size-tab: 14px;
+  --icon-size-default: 16px;
+  /* Empty-state art is sized in em from its font size, so the compact
+     version scales as one piece. */
+  --icon-size-empty: 1.125em;
+  --icon-stroke-width: 1.6;
+}
+
+/* Density changes centrally; navigation and touch targets no longer share a role. */
+@media (pointer: coarse) {
+  :root {
+    --control-height-small: var(--control-height-touch);
+    --control-height-default: var(--control-height-touch);
+    --control-height-comfortable: var(--control-height-touch);
+    --control-row-gap: var(--space-4);
+  }
+}

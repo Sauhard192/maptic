@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Maptic</title>
+    <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <div class="app" data-view="map">
+      <header class="topbar">
+        <span class="logo">Maptic</span>
+        <span class="topbar-separator" aria-hidden="true"></span>
+
+        <form class="search" id="search" role="search" autocomplete="off">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
+          <input id="search-input" type="search" placeholder="Search a place" aria-label="Search a place" />
+          <div class="menu search-results" id="search-results" role="listbox" hidden></div>
+        </form>
+
+        <div class="header-actions">
+          <span class="status" id="status" data-state="idle"><i></i><span>Draw an area to start</span></span>
+        </div>
+      </header>
+
+      <nav class="rail" aria-label="Views">
+        <button type="button" class="rail-tab" data-view="map" aria-pressed="true">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2 4.5v8.5L6 11.5l4 1.5 4-1.5V3l-4 1.5zM6 3v8.5M10 4.5V13" /></svg>
+          <span>Map</span>
+        </button>
+        <button type="button" class="rail-tab" data-view="3d" aria-pressed="false">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 12.5 5.5 6l2.5 3.5L10.5 5l4 7.5zM3 10c1.5-.6 3-.6 4.5 0s3 .6 4.5 0" /></svg>
+          <span>3D</span>
+        </button>
+      </nav>
+
+      <main class="stage">
+        <div id="map"></div>
+        <div class="scene3d" id="scene3d" hidden></div>
+        <div class="stage-empty" id="empty3d" hidden>
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 12.5 5.5 6l2.5 3.5L10.5 5l4 7.5zM3 10c1.5-.6 3-.6 4.5 0s3 .6 4.5 0" /></svg>
+          <p class="stage-empty-title">No area yet</p>
+          <p class="stage-empty-text">Draw an area or use the current view on the map, and its contours appear here in 3D.</p>
+        </div>
+        <div class="split-handle view3d-only" id="split-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize map and 3D view" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
+        <div class="stage-tools">
+          <button class="ui-button ui-button--secondary tool-button" id="draw-btn" aria-pressed="false" aria-label="Draw an area" data-tip="Drag a rectangle on the map">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="2 1.5" /></svg>
+            <span class="tool-label">Draw an area</span>
+          </button>
+          <button class="ui-button ui-button--secondary tool-button" id="view-btn" aria-label="Use current view" data-tip="Contours for what's on screen">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-2h2M11.5 3.5h2v2M13.5 10.5v2h-2M4.5 12.5h-2v-2" /></svg>
+            <span class="tool-label">Use current view</span>
+          </button>
+          <button class="ui-button ui-button--secondary icon-button" id="clear-area" aria-label="Clear area" data-tip="Clear area and its contours" hidden>
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.7 8.5h6.6l.7-8.5M6.75 7v3.5M9.25 7v3.5" /></svg>
+          </button>
+          <div class="menu-wrap export-wrap">
+            <button class="ui-button ui-button--primary export-button" id="export-btn" aria-haspopup="menu" aria-expanded="false" disabled>
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+              Export
+            </button>
+            <div class="menu export-menu" id="export-menu" role="menu" hidden>
+              <div class="export-name">
+                <label for="export-name">File name</label>
+                <input id="export-name" type="text" spellcheck="false" autocomplete="off" />
+                <small id="export-name-hint">Leave empty to use the suggested name.</small>
+              </div>
+              <button class="menu-item map-only" role="menuitem" data-export="svg">SVG <small>Vector lines</small></button>
+              <button class="menu-item" role="menuitem" data-export="png">PNG <small class="map-only">Image, 2×</small><small class="view3d-only">The 3D view, 3200 px</small></button>
+              <button class="menu-item map-only" role="menuitem" data-export="geojson">GeoJSON <small>For GIS tools</small></button>
+            </div>
+          </div>
+        </div>
+        <div class="loader" id="loader" role="status" aria-live="polite" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <div class="loader-body">
+            <span class="loader-title" id="loader-title">Building contours</span>
+            <span class="loader-step" id="loader-step">Starting…</span>
+            <span class="progress" aria-hidden="true"><i id="loader-bar"></i></span>
+          </div>
+          <button type="button" class="ui-button ui-button--tertiary loader-cancel" id="loader-cancel">Cancel</button>
+        </div>
+        <div class="stage-hint" id="stage-hint" hidden>Drag on the map to draw an area · Esc to cancel</div>
+      </main>
+
+      <aside class="panel properties" aria-label="Contour settings">
+        <section class="property-section">
+          <h2 class="section-title"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 11.5c2-1 3-3.5 6-3.5s4 2 6 1.5M2 7c2-1 3.5-3 6-3s4 1.5 6 1" /></svg>Contour</h2>
+
+          <div class="field">
+            <div class="field-label">
+              <span id="interval-label">Contour every</span>
+              <button type="button" class="info" aria-label="About contour spacing" data-tip="The contour interval: the height difference between neighbouring lines. 10 m draws a line at every 10 m of height. Auto picks a spacing that gives about 25 levels."></button>
+            </div>
+            <div class="select" id="interval-select"></div>
+            <div class="custom-interval" id="custom-interval" hidden>
+              <input id="interval-input" class="control-value" type="number" min="0.5" step="any" value="10" aria-label="Custom contour spacing in metres" />
+              <span>metres</span>
+            </div>
+            <p class="notice" id="interval-notice" hidden></p>
+          </div>
+
+          <div class="field">
+            <div class="field-label">
+              <span id="index-label">Bold line every</span>
+              <button type="button" class="info" aria-label="About bold lines" data-tip="Index contours: every few lines, one is drawn thicker and labelled with its height, so heights are quicker to read."></button>
+            </div>
+            <div class="select" id="index-select"></div>
+          </div>
+
+          <div class="field">
+            <div class="field-label">
+              <span id="detail-label">Detail</span>
+              <button type="button" class="info" aria-label="About detail" data-tip="How finely the area's elevation is read. Higher detail gives sharper lines but takes longer to build. The free terrain data is about 30 m apart at best, so closer sample spacing smooths between readings rather than adding real detail."></button>
+              <span class="field-value field-value--quiet" id="r-res"></span>
+            </div>
+            <div class="choices" role="group" aria-labelledby="detail-label" data-setting="detail">
+              <button class="choice-option" data-value="300">Low</button>
+              <button class="choice-option" data-value="600">Medium</button>
+              <button class="choice-option" data-value="1000">High</button>
+            </div>
+          </div>
+
+          <label class="slider-row">
+            <span class="field-label">
+              <span>Smooth lines</span>
+              <button type="button" class="info" aria-label="About smoothing" data-tip="Softens small bumps in the elevation data before the lines are traced, for cleaner curves. Off keeps every bump."></button>
+              <span class="field-value" id="smoothing-value">Low</span>
+            </span>
+            <input class="control-slider" type="range" min="0" max="4" step="1" value="1" data-setting="smoothing" />
+          </label>
+
+          <label class="switch-label">
+            <span class="field-label">
+              <span>Height labels</span>
+              <button type="button" class="info" aria-label="About height labels" data-tip="Writes the height in metres along the bold lines (or along every line when bold lines are off)."></button>
+            </span>
+            <input type="checkbox" data-setting="labels" checked />
+          </label>
+        </section>
+
+        <section class="property-section">
+          <h2 class="section-title"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m1.5 13 4.5-8 3 5 1.5-2.5L14.5 13z" /></svg>Peaks</h2>
+          <label class="switch-label">
+            <span class="field-label">
+              <span>Show peaks</span>
+              <button type="button" class="info" aria-label="About peaks" data-tip="Named summits from OpenStreetMap (natural=peak). Peaks with no recorded height take one from the elevation data. If names are unavailable, summits are found in the elevation data instead."></button>
+            </span>
+            <input type="checkbox" data-setting="peaks" />
+          </label>
+          <div class="peak-options" id="peak-options" hidden>
+            <label class="switch-label"><span>Peak names</span><input type="checkbox" data-setting="peakNames" checked /></label>
+            <label class="switch-label"><span>Peak heights</span><input type="checkbox" data-setting="peakHeights" checked /></label>
+            <div class="field range-field">
+              <div class="field-label">
+                <span id="peak-range-label">Height range</span>
+                <span class="field-value" id="peak-range-value">–</span>
+              </div>
+              <div class="dual-range" id="peak-range" role="group" aria-labelledby="peak-range-label">
+                <input class="control-slider" type="range" id="peak-min" aria-label="Lowest peak height" min="0" max="8849" step="1" value="0" />
+                <input class="control-slider" type="range" id="peak-max" aria-label="Highest peak height" min="0" max="8849" step="1" value="8849" />
+              </div>
+              <p class="helper peak-count" id="peak-count"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="property-section">
+          <h2 class="section-title"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 0 0 12c.8 0 1.2-.6 1-1.3-.3-.9.3-1.7 1.2-1.7H12a2 2 0 0 0 2-2A6 6 0 0 0 8 2Z" /><circle cx="5" cy="7" r=".6" /><circle cx="8" cy="5" r=".6" /><circle cx="11" cy="7" r=".6" /></svg>Style</h2>
+          <div class="field">
+            <div class="field-label">
+              <span id="colour-label">Line colour</span>
+              <span class="field-value field-value--quiet" id="colour-name">Topo brown</span>
+            </div>
+            <div class="swatches" id="swatches" role="radiogroup" aria-labelledby="colour-label">
+              <button type="button" class="swatch" role="radio" style="--swatch: #7a3e12" data-color="#7a3e12" data-name="Topo brown" aria-label="Topo brown" data-tip="Topo brown"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #262a32" data-color="#262a32" data-name="Ink" aria-label="Ink" data-tip="Ink"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #0b47ad" data-color="#0b47ad" data-name="Blue" aria-label="Blue" data-tip="Blue"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #1f3fe0" data-color="#1f3fe0" data-name="Bright blue" aria-label="Bright blue" data-tip="Bright blue"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #1c7a4c" data-color="#1c7a4c" data-name="Green" aria-label="Green" data-tip="Green"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #ffffff" data-color="#ffffff" data-name="White" aria-label="White" data-tip="White"></button>
+              <button type="button" class="swatch swatch--ramp" role="radio" data-color="height" data-name="By height" aria-label="By height" data-tip="By height: blue in the valleys, through green and amber, to red at the top"></button>
+              <label class="swatch swatch--custom" role="radio" data-name="Custom" data-tip="Custom colour">
+                <input type="color" value="#7a3e12" aria-label="Custom line colour" />
+                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8" /></svg>
+              </label>
+            </div>
+          </div>
+          <label class="slider-row">
+            <span class="field-label"><span>Line width</span><span class="field-value" id="width-value">1 px</span></span>
+            <input class="control-slider" type="range" min="0.5" max="4" step="0.25" value="1" data-setting="width" />
+          </label>
+          <label class="slider-row">
+            <span class="field-label"><span>Bold line width</span><span class="field-value" id="indexWidth-value">2.25 px</span></span>
+            <input class="control-slider" type="range" min="0.5" max="6" step="0.25" value="2.25" data-setting="indexWidth" />
+          </label>
+        </section>
+
+        <section class="property-section view3d-only">
+          <h2 class="section-title"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75 13.5 5v6L8 14.25 2.5 11V5zM2.5 5 8 8.25 13.5 5M8 8.25v6" /></svg>3D view</h2>
+          <label class="slider-row">
+            <span class="field-label">
+              <span>Height</span>
+              <button type="button" class="info" aria-label="About height" data-tip="Vertical exaggeration: stretches heights so the shape of the land reads more clearly. 1× is true to scale."></button>
+              <span class="field-value" id="exaggeration-value">1.5×</span>
+            </span>
+            <input class="control-slider" type="range" min="0.5" max="6" step="0.25" value="1.5" data-setting3d="exaggeration" />
+          </label>
+          <div class="field">
+            <div class="field-label">
+              <span id="bg-label">Background</span>
+              <span class="field-value field-value--quiet" id="bg-name">White</span>
+            </div>
+            <div class="swatches" id="bg-swatches" role="radiogroup" aria-labelledby="bg-label">
+              <button type="button" class="swatch" role="radio" style="--swatch: #1d1b1f" data-color="#1d1b1f" data-name="Charcoal" aria-label="Charcoal" data-tip="Charcoal"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #0f1a2e" data-color="#0f1a2e" data-name="Night" aria-label="Night" data-tip="Night"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #ffffff" data-color="#ffffff" data-name="White" aria-label="White" data-tip="White"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #f3efe6" data-color="#f3efe6" data-name="Paper" aria-label="Paper" data-tip="Paper"></button>
+              <label class="swatch swatch--custom" role="radio" data-name="Custom" data-tip="Custom background">
+                <input type="color" value="#ffffff" id="bg-custom" aria-label="Custom background colour" />
+                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8" /></svg>
+              </label>
+            </div>
+          </div>
+          <label class="switch-label">
+            <span class="field-label">
+              <span>Hide lines behind hills</span>
+              <button type="button" class="info" aria-label="About hidden lines" data-tip="Hidden-line removal: treats the land as solid, so lines on the far side of a hill don't show through."></button>
+            </span>
+            <input type="checkbox" data-setting3d="hideHidden" checked />
+          </label>
+          <label class="switch-label"><span>Spin</span><input type="checkbox" data-setting3d="spin" /></label>
+          <p class="helper view3d-hint">Drag to turn, scroll to zoom, right-drag to move.</p>
+          <button type="button" class="ui-button ui-button--secondary full" id="reset-view">Reset view</button>
+        </section>
+
+        <section class="property-section map-only">
+          <h2 class="section-title"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2 4.5v8.5L6 11.5l4 1.5 4-1.5V3l-4 1.5zM6 3v8.5M10 4.5V13" /></svg>Map</h2>
+          <div class="field-label"><span id="basemap-label">Background map</span></div>
+          <div class="basemap-cards" role="group" aria-labelledby="basemap-label" data-setting="basemap">
+            <button class="basemap-card" data-value="map" aria-pressed="false">
+              <img class="basemap-thumb" alt="" draggable="false" />
+              <span>Map</span>
+            </button>
+            <button class="basemap-card" data-value="muted" aria-pressed="true">
+              <img class="basemap-thumb basemap-thumb--muted" alt="" draggable="false" />
+              <span>Muted</span>
+            </button>
+          </div>
+          <label class="switch-label">
+            <span class="field-label">
+              <span>Terrain shading</span>
+              <button type="button" class="info" aria-label="About terrain shading" data-tip="Hillshade: lights the terrain as if the sun were in the north-west, so ridges and valleys stand out."></button>
+            </span>
+            <input type="checkbox" data-setting="hillshade" />
+          </label>
+        </section>
+
+        <p class="credits">Map © OpenStreetMap contributors. Elevation: Mapzen Terrain Tiles on AWS Open Data. Peaks and search by Nominatim.</p>
+      </aside>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

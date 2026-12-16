@@ -1,0 +1,1297 @@
+import * as maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import "./styles.css";
+import { loadElevation, gridToLngLat, sampleGrid, lonToX, latToY, TERRARIUM_URL } from "./elevation.js";
+import { fetchPeaks, findSummits } from "./peaks.js";
+import { smoothGrid, traceContours, countLevels } from "./contours.js";
+import { exportSvg, exportPng, exportGeoJson, download } from "./export.js";
+import { createSelect, initTooltips, INFO_ICON } from "./ui.js";
+import { recent } from "./recent.js";
+
+const MAX_LEVELS = 1500;
+const DENSE_LEVELS = 250;
+// Auto spacing: the smallest of these that keeps the levels near this count.
+const NICE_INTERVALS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+const AUTO_TARGET_LEVELS = 25;
+const SMOOTHING_NAMES = ["Off", "Low", "Medium", "High", "Max"];
+// Colour-by-height ramp, low to high (artwork values, not UI tokens).
+const RAMP = ["#0b47ad", "#1c7a4c", "#b5700a", "#6e1520"];
+
+/* ---------- State ---------- */
+// Document state: what the contours are made from.
+const settings = {
+  detail: 600,
+  interval: "auto", // "auto", "custom" or metres
+  customInterval: 10,
+  indexEvery: 5,
+  smoothing: 1,
+  labels: true,
+  byHeight: false,
+  color: "#7a3e12",
+  width: 1,
+  indexWidth: 2.25,
+  basemap: "muted",
+  hillshade: false,
+  peaks: false,
+  peakNames: true,
+  peakHeights: true,
+  peakMin: null, // metres; null = lowest in the area
+  peakMax: null,
+};
+// UI / working state.
+const ui = {
+  tool: "pan",
+  area: null, // { west, south, east, north }
+  grid: null, // raw elevation grid
+  smoothed: null,
+  smoothedPasses: -1,
+  result: null, // { grid, levels: [{ level, lines, index }] }
+  geojson: null,
+  loadId: 0,
+  abort: null,
+  // Peaks for the current area: { key, list: [{ id, name, ele, lon, lat }] }
+  peaks: null,
+  peaksAbort: null,
+};
+
+const $ = (sel) => document.querySelector(sel);
+const stage = $(".stage");
+
+/* ---------- Map ---------- */
+const map = new maplibregl.Map({
+  container: "map",
+  center: [86.925, 27.988],
+  zoom: 11,
+  attributionControl: { compact: true },
+  style: {
+    version: 8,
+    glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+    sources: {
+      osm: {
+        type: "raster",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      },
+      dem: {
+        type: "raster-dem",
+        tiles: [TERRARIUM_URL],
+        encoding: "terrarium",
+        tileSize: 256,
+        maxzoom: 15,
+        attribution: "Elevation: Mapzen Terrain Tiles",
+      },
+    },
+    layers: [
+      { id: "bg", type: "background", paint: { "background-color": "#f8f9fb" } },
+      { id: "osm", type: "raster", source: "osm" },
+      {
+        id: "hillshade",
+        type: "hillshade",
+        source: "dem",
+        layout: { visibility: "none" },
+        paint: { "hillshade-exaggeration": 0.4, "hillshade-shadow-color": "#434a57" },
+      },
+    ],
+  },
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+
+const empty = { type: "FeatureCollection", features: [] };
+
+map.on("load", () => {
+  map.addSource("contours", { type: "geojson", data: empty });
+  map.addSource("area", { type: "geojson", data: empty });
+  map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": "#2f7bff", "fill-opacity": 0.06 } });
+  map.addLayer({
+    id: "contour-lines",
+    type: "line",
+    source: "contours",
+    layout: { "line-join": "round", "line-cap": "round" },
+  });
+  map.addLayer({
+    id: "contour-labels",
+    type: "symbol",
+    source: "contours",
+    layout: {
+      "symbol-placement": "line",
+      "symbol-spacing": 320,
+      "text-field": ["concat", ["to-string", ["get", "elev"]], " m"],
+      "text-font": ["Open Sans Semibold"],
+      "text-size": 11,
+      "text-max-angle": 30,
+      "text-padding": 8,
+    },
+    paint: { "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+  });
+  map.addImage("peak", peakIcon(), { sdf: true, pixelRatio: 2 });
+  map.addSource("peaks", { type: "geojson", data: empty });
+  map.addLayer({
+    id: "peaks",
+    type: "symbol",
+    source: "peaks",
+    layout: {
+      "icon-image": "peak",
+      "icon-size": 1,
+      "icon-allow-overlap": true,
+      "icon-anchor": "bottom",
+      "text-font": ["Open Sans Semibold"],
+      "text-size": 11,
+      "text-anchor": "top",
+      "text-offset": [0, 0.3],
+      "text-optional": true,
+      "text-max-width": 10,
+      // Taller peaks claim label space first.
+      "symbol-sort-key": ["-", 0, ["get", "ele"]],
+    },
+    paint: {
+      "icon-color": "#262a32",
+      "icon-halo-color": "#ffffff",
+      "icon-halo-width": 1.5,
+      "text-color": "#262a32",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1.5,
+    },
+  });
+  map.addLayer({
+    id: "area-line",
+    type: "line",
+    source: "area",
+    paint: { "line-color": "#2f7bff", "line-width": 1.5, "line-dasharray": [3, 2] },
+  });
+  // Anything set before the style finished loading.
+  if (ui.area) map.getSource("area").setData(areaPolygon(ui.area));
+  if (ui.geojson) map.getSource("contours").setData(ui.geojson);
+  applyBasemap();
+  applyContourStyle();
+  applyPeaks();
+});
+
+// Peak marker: a small filled triangle, drawn as an SDF so it takes icon-color.
+function peakIcon() {
+  const size = 24;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#000";
+  ctx.beginPath();
+  ctx.moveTo(size / 2, 3);
+  ctx.lineTo(size - 3, size - 4);
+  ctx.lineTo(3, size - 4);
+  ctx.closePath();
+  ctx.fill();
+  return ctx.getImageData(0, 0, size, size);
+}
+
+/* ---------- Status ---------- */
+function setStatus(text, state = "idle") {
+  const el = $("#status");
+  el.dataset.state = state;
+  el.lastElementChild.textContent = text;
+}
+
+/* ---------- Area selection ---------- */
+const handles = ["nw", "ne", "se", "sw"].map((corner) => {
+  const el = document.createElement("div");
+  el.className = "area-handle";
+  el.setAttribute("aria-label", `Resize area (${corner})`);
+  const marker = new maplibregl.Marker({ element: el, draggable: true });
+  marker.on("drag", () => {
+    const { lng, lat } = marker.getLngLat();
+    const a = { ...ui.area };
+    if (corner.includes("n")) a.north = lat; else a.south = lat;
+    if (corner.includes("w")) a.west = lng; else a.east = lng;
+    setArea(normalise(a), { regenerate: false });
+  });
+  marker.on("dragend", () => generate());
+  return { corner, marker };
+});
+
+function normalise(a) {
+  return {
+    west: Math.min(a.west, a.east),
+    east: Math.max(a.west, a.east),
+    south: Math.max(-85, Math.min(a.south, a.north)),
+    north: Math.min(85, Math.max(a.south, a.north)),
+  };
+}
+
+function areaPolygon(a) {
+  const ring = [[a.west, a.north], [a.east, a.north], [a.east, a.south], [a.west, a.south], [a.west, a.north]];
+  return { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} };
+}
+
+function setArea(area, { regenerate = true } = {}) {
+  ui.area = area;
+  map.getSource("area")?.setData(area ? areaPolygon(area) : empty);
+  for (const { corner, marker } of handles) {
+    if (!area) { marker.remove(); continue; }
+    const lng = corner.includes("w") ? area.west : area.east;
+    const lat = corner.includes("n") ? area.north : area.south;
+    marker.setLngLat([lng, lat]);
+    if (!marker._map) marker.addTo(map);
+  }
+  $("#clear-area").hidden = !area;
+  if (regenerate) generate();
+}
+
+function areaSize(a) {
+  const midLat = ((a.north + a.south) / 2) * (Math.PI / 180);
+  const w = (a.east - a.west) * 111.32 * Math.cos(midLat);
+  const h = (a.north - a.south) * 110.57;
+  const fmt = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 1 : 0)} km`);
+  return `${fmt(w)} × ${fmt(h)}`;
+}
+
+let drag = null;
+function startDraw(e) {
+  if (ui.tool !== "select") return;
+  e.preventDefault();
+  drag = { start: e.lngLat };
+}
+function moveDraw(e) {
+  if (!drag) return;
+  const a = drag.start;
+  const b = e.lngLat;
+  setArea(normalise({ west: a.lng, east: b.lng, north: a.lat, south: b.lat }), { regenerate: false });
+}
+function endDraw(e) {
+  if (!drag) return;
+  const start = drag.start;
+  drag = null;
+  const p0 = map.project(start);
+  const p1 = e.lngLat ? map.project(e.lngLat) : p0;
+  if (Math.abs(p0.x - p1.x) < 8 || Math.abs(p0.y - p1.y) < 8) {
+    // A click, not a drag: keep whatever area there was before.
+    setArea(ui.lastArea ?? null, { regenerate: false });
+    return;
+  }
+  setTool("pan");
+  generate();
+}
+map.on("mousedown", (e) => { ui.lastArea = ui.area; startDraw(e); });
+map.on("touchstart", (e) => { if (e.points.length === 1) { ui.lastArea = ui.area; startDraw(e); } });
+map.on("mousemove", moveDraw);
+map.on("touchmove", moveDraw);
+map.on("mouseup", endDraw);
+map.on("touchend", endDraw);
+
+function setTool(tool) {
+  ui.tool = tool;
+  const selecting = tool === "select";
+  stage.classList.toggle("is-selecting", selecting);
+  $("#stage-hint").hidden = !selecting;
+  $("#draw-btn").setAttribute("aria-pressed", String(selecting));
+  if (selecting) { map.dragPan.disable(); map.touchZoomRotate.disable(); }
+  else { map.dragPan.enable(); map.touchZoomRotate.enable(); }
+}
+window.addEventListener("keydown", (e) => {
+  if (e.target.closest?.("input")) return;
+  if (e.key === "Escape") {
+    closeMenus();
+    if (ui.tool === "select") setTool("pan");
+  }
+});
+
+function useCurrentView() {
+  const b = map.getBounds();
+  const dx = (b.getEast() - b.getWest()) * 0.1;
+  const dy = (b.getNorth() - b.getSouth()) * 0.1;
+  setArea(normalise({ west: b.getWest() + dx, east: b.getEast() - dx, north: b.getNorth() - dy, south: b.getSouth() + dy }));
+}
+
+/* ---------- Map toolbar menus (Create contours, Export) ---------- */
+const menus = [
+  { button: $("#export-btn"), menu: $("#export-menu") },
+];
+function closeMenus(except) {
+  for (const m of menus) {
+    if (m === except) continue;
+    m.menu.hidden = true;
+    m.button.setAttribute("aria-expanded", "false");
+  }
+}
+for (const m of menus) {
+  m.button.addEventListener("click", () => {
+    const open = m.menu.hidden;
+    closeMenus(m);
+    m.menu.hidden = !open;
+    m.button.setAttribute("aria-expanded", String(open));
+  });
+}
+
+$("#draw-btn").addEventListener("click", () => setTool(ui.tool === "select" ? "pan" : "select"));
+$("#view-btn").addEventListener("click", () => { setTool("pan"); useCurrentView(); });
+
+$("#clear-area").addEventListener("click", () => {
+  ui.abort?.abort();
+  ui.grid = ui.result = ui.geojson = null;
+  setArea(null, { regenerate: false });
+  $("#r-res").textContent = "";
+  sync3D();
+  map.getSource("contours")?.setData(empty);
+  ui.peaksAbort?.abort();
+  applyPeaks();
+  $("#export-btn").disabled = true;
+  $("#interval-notice").hidden = true;
+  setStatus("Draw an area to start");
+});
+
+/* ---------- Elevation + contours ---------- */
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+async function generate() {
+  if (!ui.area) return;
+  ui.abort?.abort();
+  const abort = (ui.abort = new AbortController());
+  const id = ++ui.loadId;
+  setStatus("Fetching elevation…", "busy");
+  showLoader("Building contours", "Fetching elevation…", 0.02);
+  try {
+    const grid = await loadElevation(ui.area, settings.detail, abort.signal, (done, total) => {
+      if (id !== ui.loadId) return;
+      updateLoader(`Fetching elevation · ${done} of ${total} tiles`, 0.05 + (done / total) * 0.8);
+    });
+    if (id !== ui.loadId) return;
+    ui.grid = grid;
+    ui.smoothedPasses = -1;
+    rememberArea(ui.area);
+    const metres = cellSizeMetres(grid);
+    $("#r-res").textContent = `~${metres < 10 ? metres.toFixed(1) : Math.round(metres)} m spacing`;
+    updateLoader("Tracing contour lines", 0.9);
+    await nextFrame(); // let the loader paint before the synchronous trace
+    if (id !== ui.loadId) return;
+    rebuild();
+    if (settings.peaks) await loadPeaks();
+    if (id === ui.loadId) hideLoader();
+  } catch (err) {
+    if (id === ui.loadId) hideLoader();
+    if (err.name === "AbortError") return;
+    console.error(err);
+    setStatus("Couldn't load elevation", "error");
+  }
+}
+
+/* ---------- Loading card ---------- */
+let pulseFrame = 0;
+function showLoader(title, step, progress) {
+  $("#loader-title").textContent = title;
+  $("#loader").hidden = false;
+  $("#stage-hint").hidden = true;
+  stage.classList.add("is-loading");
+  updateLoader(step, progress);
+  // Breathe the area fill while it loads.
+  cancelAnimationFrame(pulseFrame);
+  const t0 = performance.now();
+  const pulse = (t) => {
+    if (map.getLayer("area-fill")) {
+      map.setPaintProperty("area-fill", "fill-opacity", 0.06 + 0.08 * (0.5 - 0.5 * Math.cos((t - t0) / 350)));
+    }
+    pulseFrame = requestAnimationFrame(pulse);
+  };
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) pulseFrame = requestAnimationFrame(pulse);
+}
+function updateLoader(step, progress) {
+  $("#loader-step").textContent = step;
+  $("#loader-bar").style.transform = `scaleX(${Math.max(0, Math.min(1, progress))})`;
+}
+function hideLoader() {
+  $("#loader").hidden = true;
+  stage.classList.remove("is-loading");
+  cancelAnimationFrame(pulseFrame);
+  if (map.getLayer("area-fill")) map.setPaintProperty("area-fill", "fill-opacity", 0.06);
+}
+$("#loader-cancel").addEventListener("click", () => {
+  ui.abort?.abort();
+  ui.peaksAbort?.abort();
+  ui.loadId++;
+  hideLoader();
+  setStatus("Cancelled");
+});
+
+/* ---------- Peaks ---------- */
+const areaKey = (a) => [a.west, a.south, a.east, a.north].map((v) => v.toFixed(5)).join(",");
+
+// Fetches peaks for the current area (cached per area), then shows them.
+async function loadPeaks() {
+  if (!settings.peaks || !ui.area) return applyPeaks();
+  const key = areaKey(ui.area);
+  if (ui.peaks?.key === key) return applyPeaks();
+  ui.peaksAbort?.abort();
+  const abort = (ui.peaksAbort = new AbortController());
+  applyPeaks(); // show the options with "Finding peaks…" right away
+  const ownLoader = $("#loader").hidden;
+  if (ownLoader) showLoader("Finding peaks", "Looking up named peaks…", 0.4);
+  else {
+    $("#loader-title").textContent = "Finding peaks";
+    updateLoader("Looking up named peaks…", 0.95);
+  }
+  try {
+    let list = [];
+    let source = "osm";
+    try {
+      list = await fetchPeaks(ui.area, abort.signal);
+    } catch (err) {
+      if (abort.signal.aborted) throw err;
+      console.warn("Named peaks unavailable, using elevation summits", err);
+      source = "dem-fallback";
+    }
+    if (key !== areaKey(ui.area)) return;
+    // No named peaks (or the search failed): find summits in the elevation data.
+    if (!list.length && ui.grid) {
+      list = summitsFromGrid(ui.grid);
+      if (source === "osm") source = "dem";
+    }
+    ui.peaks = { key, list, source };
+    ui.peaksFailed = null;
+    settings.peakMin = settings.peakMax = null; // new area: show its full range
+    applyPeaks();
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    console.error(err);
+    ui.peaksFailed = key;
+    setStatus("Couldn't load peaks", "error");
+    const retry = Object.assign(document.createElement("button"), { type: "button", className: "link-button", textContent: "Try again" });
+    retry.addEventListener("click", () => { ui.peaksFailed = null; applyPeaks(); loadPeaks(); });
+    $("#peak-count").replaceChildren("Peaks couldn't be loaded. ", retry);
+  } finally {
+    if (ownLoader && ui.peaksAbort === abort) hideLoader();
+  }
+}
+
+function summitsFromGrid(grid) {
+  return findSummits(grid.values, grid.W, grid.H).map((p, i) => {
+    const [lon, lat] = gridToLngLat(grid, p.gx, p.gy);
+    return { id: `dem-${i}`, name: null, ele: p.ele, lon, lat };
+  });
+}
+
+// Peaks with a height: OSM's, else read from the elevation grid.
+function peakList() {
+  if (!ui.peaks || !ui.area || ui.peaks.key !== areaKey(ui.area)) return [];
+  return ui.peaks.list
+    .map((p) => ({ ...p, ele: p.ele ?? (ui.grid ? sampleGrid(ui.grid, ui.grid.values, p.lon, p.lat) : null) }))
+    .filter((p) => p.ele != null && Number.isFinite(p.ele))
+    .map((p) => (p.ele > EVEREST_M ? { ...p, ele: EVEREST_M } : p));
+}
+
+// The range always tops out at Everest, so the scale stays the same
+// from area to area; the bottom follows the area's lowest peak.
+const EVEREST_M = 8849;
+function peakBounds(list) {
+  if (!list.length) return [0, EVEREST_M];
+  const lo = Math.floor(Math.min(...list.map((p) => p.ele)) / 50) * 50;
+  return [Math.min(lo, EVEREST_M - 50), EVEREST_M];
+}
+
+function visiblePeaks() {
+  const list = peakList();
+  const [lo, hi] = peakBounds(list);
+  const min = settings.peakMin ?? lo;
+  const max = settings.peakMax ?? hi;
+  return { list, lo, hi, min, max, shown: list.filter((p) => p.ele >= min && p.ele <= max) };
+}
+
+const fmtM = (m) => `${Math.round(m).toLocaleString()} m`;
+
+// Peaks placed on the elevation grid, for drawing in the same space as the lines.
+function peaksOnGrid(list) {
+  const grid = ui.result?.grid;
+  if (!grid) return [];
+  return list.map((p) => ({
+    ...p,
+    gx: lonToX(p.lon) * grid.scale - grid.px0 - 0.5,
+    gy: latToY(p.lat) * grid.scale - grid.py0 - 0.5,
+  }));
+}
+
+function push3DPeaks() {
+  view3d?.setPeaks(settings.peaks ? peaksOnGrid(visiblePeaks().shown) : [], {
+    names: settings.peakNames,
+    heights: settings.peakHeights,
+  });
+}
+
+function applyPeaks() {
+  $("#peak-options").hidden = !settings.peaks;
+  push3DPeaks();
+  const source = map.getSource("peaks");
+  if (!settings.peaks) { source?.setData(empty); return; }
+
+  const { list, lo, hi, min, max, shown } = visiblePeaks();
+  const minInput = $("#peak-min");
+  const maxInput = $("#peak-max");
+  for (const input of [minInput, maxInput]) { input.min = lo; input.max = hi; }
+  minInput.value = min;
+  maxInput.value = max;
+  syncDualRange();
+  $("#peak-range-value").textContent = list.length ? `${fmtM(min)} – ${fmtM(max)}` : "–";
+  if (ui.area && ui.peaksFailed === areaKey(ui.area)) return; // keep the "Try again" message
+  $("#peak-count").textContent = !ui.area
+    ? "Draw an area to find its peaks."
+    : ui.peaks?.key !== areaKey(ui.area)
+      ? "Finding peaks…"
+      : !list.length
+        ? "No peaks in this area."
+        : ui.peaks.source === "osm"
+          ? `Showing ${shown.length} of ${list.length} peaks`
+          : `Showing ${shown.length} of ${list.length} summits found in the elevation data${
+              ui.peaks.source === "dem-fallback" ? " (peak names are unavailable right now)" : " (no named peaks mapped here)"
+            }.`;
+  $("#peak-range").classList.toggle("is-disabled", list.length < 2);
+
+  source?.setData({
+    type: "FeatureCollection",
+    features: shown.map((p) => ({
+      type: "Feature",
+      properties: { name: p.name ?? "", ele: Math.round(p.ele) },
+      geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+    })),
+  });
+  if (!map.getLayer("peaks")) return;
+  const name = ["get", "name"];
+  const height = ["concat", ["to-string", ["get", "ele"]], " m"];
+  let text = "";
+  if (settings.peakNames && settings.peakHeights) {
+    text = ["format", name, {}, ["case", ["==", name, ""], "", "\n"], {}, height, { "font-scale": 0.9, "text-font": ["literal", ["Open Sans Regular"]] }];
+  } else if (settings.peakNames) text = name;
+  else if (settings.peakHeights) text = height;
+  map.setLayoutProperty("peaks", "text-field", text);
+}
+
+// Two range inputs share one track; the filled part sits between the thumbs.
+function syncDualRange() {
+  const minInput = $("#peak-min");
+  const maxInput = $("#peak-max");
+  const lo = Number(minInput.min);
+  const span = Number(minInput.max) - lo || 1;
+  const wrap = $("#peak-range");
+  wrap.style.setProperty("--range-start", (Number(minInput.value) - lo) / span);
+  wrap.style.setProperty("--range-end", (Number(maxInput.value) - lo) / span);
+}
+for (const input of [$("#peak-min"), $("#peak-max")]) {
+  input.addEventListener("input", () => {
+    const minInput = $("#peak-min");
+    const maxInput = $("#peak-max");
+    // Thumbs can't cross.
+    if (input === minInput && Number(minInput.value) > Number(maxInput.value)) minInput.value = maxInput.value;
+    if (input === maxInput && Number(maxInput.value) < Number(minInput.value)) maxInput.value = minInput.value;
+    const { lo, hi } = visiblePeaks();
+    const min = Number(minInput.value);
+    const max = Number(maxInput.value);
+    settings.peakMin = min <= lo ? null : min;
+    settings.peakMax = max >= hi ? null : max;
+    applyPeaks();
+  });
+}
+
+function cellSizeMetres(grid) {
+  const lat = gridToLngLat(grid, grid.W / 2, grid.H / 2)[1];
+  return (40075016 * Math.cos((lat * Math.PI) / 180)) / grid.scale;
+}
+
+function autoInterval(grid) {
+  const relief = Math.max(1, grid.max - grid.min);
+  return NICE_INTERVALS.find((i) => relief / i <= AUTO_TARGET_LEVELS) ?? NICE_INTERVALS.at(-1);
+}
+
+function effectiveInterval() {
+  if (settings.interval === "auto") return ui.grid ? autoInterval(ui.grid) : null;
+  if (settings.interval === "custom") return settings.customInterval;
+  return settings.interval;
+}
+
+// Re-traces contours from the cached grid (interval, smoothing, index changes).
+function rebuild() {
+  const grid = ui.grid;
+  if (!grid) return;
+  const { indexEvery } = settings;
+  const interval = effectiveInterval();
+  intervalSelect.refresh();
+  const notice = $("#interval-notice");
+
+  const n = countLevels(grid.min, grid.max, interval);
+  if (n > MAX_LEVELS) {
+    notice.hidden = false;
+    notice.textContent = `${interval} m would draw ${n.toLocaleString()} levels across ${Math.round(grid.max - grid.min)} m of height. Choose a wider spacing.`;
+    map.getSource("contours")?.setData(empty);
+    $("#export-btn").disabled = true;
+    setStatus("Spacing too small for this area", "error");
+    return;
+  }
+  notice.hidden = n <= DENSE_LEVELS;
+  if (n > DENSE_LEVELS) notice.textContent = `${n} levels: lines may crowd together. A wider spacing reads better here.`;
+
+  if (ui.smoothedPasses !== settings.smoothing) {
+    ui.smoothed = smoothGrid(grid.values, grid.W, grid.H, settings.smoothing);
+    ui.smoothedPasses = settings.smoothing;
+  }
+  const traced = traceContours(ui.smoothed, grid.W, grid.H, interval);
+  const levels = traced.map((t) => ({
+    ...t,
+    index: indexEvery > 0 && Math.abs(Math.round(t.level / interval)) % indexEvery === 0,
+  }));
+  ui.result = { grid, levels };
+
+  const features = [];
+  for (const { level, lines, index } of levels) {
+    for (const line of lines) {
+      features.push({
+        type: "Feature",
+        properties: { elev: level, index },
+        geometry: { type: "LineString", coordinates: line.map(([x, y]) => gridToLngLat(grid, x, y)) },
+      });
+    }
+  }
+  ui.geojson = { type: "FeatureCollection", features };
+  map.getSource("contours")?.setData(ui.geojson);
+  applyContourStyle();
+  sync3D();
+  if (settings.peaks) applyPeaks();
+  $("#export-btn").disabled = levels.length === 0;
+  setStatus(levels.length ? "Contours ready" : "Area is flat at this spacing", "ready");
+}
+
+/* ---------- Styling the preview ---------- */
+function rampColor(t) {
+  const x = Math.max(0, Math.min(1, t)) * (RAMP.length - 1);
+  const i = Math.min(RAMP.length - 2, Math.floor(x));
+  const f = x - i;
+  const a = parseInt(RAMP[i].slice(1), 16);
+  const b = parseInt(RAMP[i + 1].slice(1), 16);
+  const ch = (shift) => Math.round(((a >> shift) & 255) * (1 - f) + ((b >> shift) & 255) * f);
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
+}
+
+function heightRange() {
+  const levels = ui.result?.levels ?? [];
+  const lo = levels[0]?.level ?? 0;
+  const hi = levels.at(-1)?.level ?? 1;
+  return [lo, hi > lo ? hi : lo + 1];
+}
+
+function colorFor(level) {
+  if (!settings.byHeight) return settings.color;
+  const [lo, hi] = heightRange();
+  return rampColor((level - lo) / (hi - lo));
+}
+
+// Ramp colour for a level, from the lowest to the highest traced level.
+function heightColor(level) {
+  const [lo, hi] = heightRange();
+  return rampColor((level - lo) / (hi - lo));
+}
+
+// The map and the 3D view each have their own line colour; widths are shared.
+// The Style swatches edit the colour of the view that's open.
+function activeLineStyle() {
+  return app.dataset.view === "3d" ? settings3d : settings;
+}
+
+function push3DStyle() {
+  view3d?.setStyle({
+    color: settings3d.color,
+    byHeight: settings3d.byHeight,
+    colorFor: heightColor,
+    width: settings.width,
+    indexWidth: settings.indexWidth,
+  });
+}
+
+function applyContourStyle() {
+  syncSwatches();
+  push3DStyle();
+  if (!map.getLayer("contour-lines")) return;
+  let color = settings.color;
+  if (settings.byHeight) {
+    const [lo, hi] = heightRange();
+    color = ["interpolate", ["linear"], ["get", "elev"]];
+    RAMP.forEach((c, i) => color.push(lo + ((hi - lo) * i) / (RAMP.length - 1), c));
+  }
+  map.setPaintProperty("contour-lines", "line-color", color);
+  map.setPaintProperty("contour-lines", "line-width", ["case", ["get", "index"], settings.indexWidth, settings.width]);
+  map.setPaintProperty("contour-labels", "text-color", color);
+  map.setLayoutProperty("contour-labels", "visibility", settings.labels ? "visible" : "none");
+  map.setFilter("contour-labels", settings.indexEvery > 0 ? ["==", ["get", "index"], true] : null);
+}
+
+function applyBasemap() {
+  if (!map.getLayer("osm")) return;
+  const mode = settings.basemap;
+  map.setPaintProperty("osm", "raster-saturation", mode === "muted" ? -1 : 0);
+  map.setPaintProperty("osm", "raster-opacity", mode === "muted" ? 0.45 : 1);
+  map.setLayoutProperty("hillshade", "visibility", settings.hillshade ? "visible" : "none");
+}
+
+// Base map cards preview the OSM tile under the map's centre.
+function updateBasemapThumbs() {
+  const z = Math.max(2, Math.min(16, Math.round(map.getZoom())));
+  const n = 2 ** z;
+  const { lng, lat } = map.getCenter();
+  const x = Math.floor(lonToX(lng) * n);
+  const y = Math.min(n - 1, Math.max(0, Math.floor(latToY(lat) * n)));
+  const src = `https://tile.openstreetmap.org/${z}/${((x % n) + n) % n}/${y}.png`;
+  for (const img of document.querySelectorAll(".basemap-thumb")) {
+    if (img.getAttribute("src") !== src) img.src = src;
+  }
+}
+map.on("moveend", updateBasemapThumbs);
+updateBasemapThumbs();
+
+/* ---------- Panel controls ---------- */
+const NEEDS = {
+  detail: generate,
+  interval: rebuild,
+  indexEvery: rebuild,
+  smoothing: rebuild,
+  labels: applyContourStyle,
+  byHeight: applyContourStyle,
+  color: applyContourStyle,
+  width: applyContourStyle,
+  indexWidth: applyContourStyle,
+  basemap: applyBasemap,
+  hillshade: applyBasemap,
+  peaks: loadPeaks,
+  peakNames: applyPeaks,
+  peakHeights: applyPeaks,
+};
+
+for (const el of document.querySelectorAll(".info")) el.innerHTML = INFO_ICON;
+initTooltips();
+
+const parseValue = (raw) => (raw === "true" ? true : raw === "false" ? false : isNaN(Number(raw)) ? raw : Number(raw));
+
+function syncChoices(group) {
+  const key = group.dataset.setting;
+  for (const b of group.querySelectorAll("[data-value]")) {
+    b.setAttribute("aria-pressed", String(parseValue(b.dataset.value) === settings[key]));
+  }
+}
+for (const group of document.querySelectorAll(".choices[data-setting], .basemap-cards")) {
+  const key = group.dataset.setting;
+  syncChoices(group);
+  group.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-value]");
+    if (!b) return;
+    settings[key] = parseValue(b.dataset.value);
+    syncChoices(group);
+    NEEDS[key]();
+  });
+}
+
+// Contour spacing: Auto, presets, or a custom value in metres.
+const intervalSelect = createSelect($("#interval-select"), {
+  label: "interval-label",
+  value: settings.interval,
+  options: [
+    { value: "auto", label: "Auto" },
+    ...[1, 2, 5, 10, 20, 25, 50, 100, 200, 500].map((m) => ({ value: m, label: `${m} m` })),
+    { value: "custom", label: "Custom…" },
+  ],
+  format: (v) => {
+    if (v === "auto") {
+      const m = effectiveInterval();
+      return m ? `Auto (${m} m)` : "Auto";
+    }
+    if (v === "custom") return `Custom (${settings.customInterval} m)`;
+    return `${v} m`;
+  },
+  onChange: (v) => {
+    settings.interval = v;
+    $("#custom-interval").hidden = v !== "custom";
+    if (v === "custom") {
+      intervalInput.value = settings.customInterval;
+      intervalInput.focus();
+      intervalInput.select();
+    }
+    rebuild();
+  },
+});
+
+createSelect($("#index-select"), {
+  label: "index-label",
+  value: settings.indexEvery,
+  options: [
+    { value: 0, label: "Off" },
+    { value: 2, label: "2nd line" },
+    { value: 4, label: "4th line" },
+    { value: 5, label: "5th line" },
+    { value: 10, label: "10th line" },
+  ],
+  onChange: (v) => {
+    settings.indexEvery = v;
+    rebuild();
+  },
+});
+
+// Line colour: preset swatches, a by-height gradient, or a custom colour.
+const swatchEls = [...document.querySelectorAll("#swatches .swatch")];
+const customSwatch = $("#swatches .swatch--custom");
+const customInput = customSwatch.querySelector("input");
+function syncSwatches() {
+  const style = activeLineStyle();
+  const preset = swatchEls.find((el) => el.dataset.color && el.dataset.color.toLowerCase() === style.color.toLowerCase());
+  const selected = style.byHeight ? $("#swatches .swatch--ramp") : preset ?? customSwatch;
+  for (const el of swatchEls) el.setAttribute("aria-checked", String(el === selected));
+  // The custom swatch shows its colour once it's in use.
+  customSwatch.classList.toggle("has-colour", selected === customSwatch);
+  customSwatch.style.setProperty("--swatch", style.color);
+  customInput.value = style.color;
+  $("#colour-name").textContent = selected.dataset.name;
+}
+for (const el of swatchEls) {
+  if (el === customSwatch) continue;
+  el.addEventListener("click", () => {
+    const style = activeLineStyle();
+    style.byHeight = el.dataset.color === "height";
+    if (!style.byHeight) style.color = el.dataset.color;
+    applyContourStyle();
+  });
+}
+customInput.addEventListener("input", () => {
+  const style = activeLineStyle();
+  style.byHeight = false;
+  style.color = customInput.value;
+  applyContourStyle();
+});
+
+let rebuildTimer;
+function setSlider(input) {
+  const min = Number(input.min);
+  const max = Number(input.max);
+  const v = Number(input.value);
+  input.style.setProperty("--control-progress", (v - min) / (max - min));
+  const out = document.getElementById(`${input.dataset.setting}-value`);
+  if (!out) return;
+  out.textContent = input.dataset.setting === "smoothing" ? SMOOTHING_NAMES[v] : `${v} px`;
+}
+for (const input of document.querySelectorAll("input[data-setting]")) {
+  const key = input.dataset.setting;
+  if (input.type === "range") setSlider(input);
+  input.addEventListener("input", () => {
+    if (input.type === "checkbox") settings[key] = input.checked;
+    else if (input.type === "range") { settings[key] = Number(input.value); setSlider(input); }
+    else settings[key] = input.value;
+    if (NEEDS[key] === rebuild) {
+      clearTimeout(rebuildTimer);
+      rebuildTimer = setTimeout(rebuild, 60);
+    } else NEEDS[key]();
+  });
+}
+
+const intervalInput = $("#interval-input");
+function commitInterval() {
+  const v = Number(intervalInput.value);
+  const valid = Number.isFinite(v) && v >= 0.5;
+  intervalInput.setAttribute("aria-invalid", String(!valid));
+  if (!valid || v === settings.customInterval) return;
+  settings.customInterval = v;
+  rebuild();
+  intervalSelect.refresh();
+}
+intervalInput.addEventListener("change", commitInterval);
+intervalInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { commitInterval(); intervalInput.blur(); }
+});
+
+/* ---------- Views: Map and 3D ---------- */
+const app = $(".app");
+const scene3dEl = $("#scene3d");
+let view3d = null; // created on first visit to the 3D tab (loads three.js then)
+let view3dLoading = null;
+// 3D look, kept apart from the contour settings.
+const settings3d = {
+  exaggeration: 1.5,
+  background: "#ffffff",
+  hideHidden: true,
+  spin: false,
+  color: "#1f3fe0", // line colour in 3D: blue on white by default
+  byHeight: false,
+};
+
+let last3DArea = null; // the area the 3D camera was last framed on
+function sync3D() {
+  if (!view3d) return;
+  const key = ui.result && ui.area ? areaKey(ui.area) : null;
+  const newArea = key !== null && key !== last3DArea;
+  if (key !== null) last3DArea = key;
+  update3DEmpty(); // reveal the canvas first, so it has a size to frame
+  view3d.setData(
+    ui.result
+      ? { grid: ui.result.grid, values: ui.smoothed, levels: ui.result.levels, cellMetres: cellSizeMetres(ui.result.grid) }
+      : null,
+    { newArea },
+  );
+  push3DPeaks();
+}
+
+function update3DEmpty() {
+  const empty = !ui.area;
+  $("#empty3d").hidden = !empty || app.dataset.view !== "3d";
+  scene3dEl.hidden = empty || app.dataset.view !== "3d";
+}
+
+async function ensureView3D() {
+  if (view3d) return view3d;
+  view3dLoading ??= import("./view3d.js").then(({ createView3D }) => {
+    view3d = createView3D(scene3dEl);
+    view3d.setOptions(settings3d);
+    push3DStyle();
+    sync3D();
+    push3DPeaks();
+    return view3d;
+  });
+  return view3dLoading;
+}
+
+async function setView(view) {
+  app.dataset.view = view;
+  for (const tab of document.querySelectorAll(".rail-tab")) {
+    tab.setAttribute("aria-pressed", String(tab.dataset.view === view));
+  }
+  closeMenus();
+  syncSwatches(); // the Style colour now belongs to this view
+  map.resize(); // the map shares the stage with the 3D view in the 3D tab
+  if (view === "3d") {
+    update3DEmpty();
+    const v = await ensureView3D();
+    if (app.dataset.view === "3d") { update3DEmpty(); v.show(); }
+  } else {
+    view3d?.hide();
+    update3DEmpty();
+  }
+}
+for (const tab of document.querySelectorAll(".rail-tab")) {
+  tab.addEventListener("click", () => setView(tab.dataset.view));
+}
+
+// 3D settings
+for (const input of document.querySelectorAll("[data-setting3d]")) {
+  const key = input.dataset.setting3d;
+  if (input.type === "range") setSlider(input);
+  input.addEventListener("input", () => {
+    settings3d[key] = input.type === "checkbox" ? input.checked : Number(input.value);
+    if (key === "exaggeration") {
+      setSlider(input);
+      $("#exaggeration-value").textContent = `${settings3d.exaggeration}×`;
+    }
+    view3d?.setOptions({ [key]: settings3d[key] });
+  });
+}
+const bgSwatches = [...document.querySelectorAll("#bg-swatches .swatch")];
+const bgCustom = $("#bg-swatches .swatch--custom");
+function syncBgSwatches() {
+  const preset = bgSwatches.find((el) => el.dataset.color?.toLowerCase() === settings3d.background.toLowerCase());
+  const selected = preset ?? bgCustom;
+  for (const el of bgSwatches) el.setAttribute("aria-checked", String(el === selected));
+  bgCustom.classList.toggle("has-colour", selected === bgCustom);
+  bgCustom.style.setProperty("--swatch", settings3d.background);
+  $("#bg-name").textContent = selected.dataset.name;
+}
+function setBackground(color) {
+  settings3d.background = color;
+  syncBgSwatches();
+  view3d?.setOptions({ background: color });
+}
+for (const el of bgSwatches) {
+  if (el !== bgCustom) el.addEventListener("click", () => setBackground(el.dataset.color));
+}
+$("#bg-custom").addEventListener("input", (e) => setBackground(e.target.value));
+syncBgSwatches();
+$("#reset-view").addEventListener("click", () => view3d?.resetView());
+
+// Map | 3D split: drag the handle between the panels (up/down on phones).
+const stageEl = $(".stage");
+const splitHandle = $("#split-handle");
+const SPLIT_KEY = "maptic:split";
+const phoneQuery = window.matchMedia("(max-width: 760px)");
+let resizeFrame = 0;
+// Each panel keeps room for its own controls (the map's tool row and zoom buttons).
+const MIN_MAP_PX = 300;
+const MIN_3D_PX = 240;
+const MIN_PHONE_PX = 160;
+function splitLimits() {
+  const r = stageEl.getBoundingClientRect();
+  const size = phoneQuery.matches ? r.height : r.width;
+  const lo = ((phoneQuery.matches ? MIN_PHONE_PX : MIN_MAP_PX) / size) * 100;
+  const hi = 100 - ((phoneQuery.matches ? MIN_PHONE_PX : MIN_3D_PX) / size) * 100;
+  return size && lo < hi ? [lo, hi] : [50, 50];
+}
+function setSplit(pct, save = true) {
+  const [lo, hi] = splitLimits();
+  const value = Math.round(Math.min(hi, Math.max(lo, pct)) * 10) / 10;
+  stageEl.style.setProperty("--split", `${value}%`);
+  splitHandle.setAttribute("aria-valuenow", String(Math.round(value)));
+  splitHandle.setAttribute("aria-valuemin", String(Math.round(lo)));
+  splitHandle.setAttribute("aria-valuemax", String(Math.round(hi)));
+  splitHandle.setAttribute("aria-orientation", phoneQuery.matches ? "horizontal" : "vertical");
+  if (save) localStorage.setItem(SPLIT_KEY, String(value));
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => map.resize()); // the 3D view follows by itself
+}
+let wantedSplit = Number(localStorage.getItem(SPLIT_KEY)) || 50;
+setSplit(wantedSplit, false);
+// Keep the panels within their limits as the window changes size.
+new ResizeObserver(() => setSplit(wantedSplit, false)).observe(stageEl);
+splitHandle.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  splitHandle.setPointerCapture(e.pointerId);
+  splitHandle.classList.add("is-dragging");
+  document.body.classList.add("is-resizing");
+});
+splitHandle.addEventListener("pointermove", (e) => {
+  if (!splitHandle.hasPointerCapture(e.pointerId)) return;
+  const r = stageEl.getBoundingClientRect();
+  wantedSplit = phoneQuery.matches ? ((e.clientY - r.top) / r.height) * 100 : ((e.clientX - r.left) / r.width) * 100;
+  setSplit(wantedSplit);
+});
+const endSplitDrag = () => {
+  splitHandle.classList.remove("is-dragging");
+  document.body.classList.remove("is-resizing");
+};
+splitHandle.addEventListener("pointerup", endSplitDrag);
+splitHandle.addEventListener("lostpointercapture", endSplitDrag);
+splitHandle.addEventListener("dblclick", () => setSplit((wantedSplit = 50)));
+splitHandle.addEventListener("keydown", (e) => {
+  const now = Number(splitHandle.getAttribute("aria-valuenow"));
+  const back = phoneQuery.matches ? "ArrowUp" : "ArrowLeft";
+  const fwd = phoneQuery.matches ? "ArrowDown" : "ArrowRight";
+  if (e.key === back || e.key === fwd) {
+    e.preventDefault();
+    setSplit((wantedSplit = now + (e.key === fwd ? 1 : -1) * (e.shiftKey ? 10 : 2)));
+  } else if (e.key === "Home" || e.key === "End") {
+    e.preventDefault();
+    setSplit((wantedSplit = e.key === "End" ? 100 : 0));
+  }
+});
+
+/* ---------- Export ---------- */
+const exportMenu = $("#export-menu");
+const exportNameInput = $("#export-name");
+
+const slug = (t) =>
+  String(t)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+// Suggested name: the area's name, the spacing and the date,
+// e.g. "khumbu-contours-200m-2026-12-16".
+function defaultExportName() {
+  const area = recent.get().areas.find((a) => a.id === ui.recentAreaId);
+  const place = area?.name && !/^-?\d/.test(area.name) ? slug(area.name) : "";
+  const interval = effectiveInterval();
+  const date = new Date().toISOString().slice(0, 10);
+  return [place, "contours", interval ? `${String(interval).replace(".", "-")}m` : "", date].filter(Boolean).join("-");
+}
+
+// What the user typed, made safe for a file name; else the suggestion.
+function exportName() {
+  const typed = exportNameInput.value
+    .trim()
+    .replace(/\.(svg|png|geojson|json)$/i, "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-")
+    .replace(/^[.\s-]+|[.\s-]+$/g, "");
+  return typed || defaultExportName();
+}
+
+// Refresh the suggestion each time the menu opens.
+$("#export-btn").addEventListener("click", () => {
+  if (exportMenu.hidden) return;
+  exportNameInput.placeholder = defaultExportName();
+  exportNameInput.focus();
+});
+exportNameInput.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeMenus(); $("#export-btn").focus(); }
+  // Enter exports the first format (SVG).
+  if (e.key === "Enter") { e.preventDefault(); exportMenu.querySelector("[data-export]").click(); }
+});
+exportMenu.addEventListener("click", async (e) => {
+  const item = e.target.closest("[data-export]");
+  if (!item || !ui.result) return;
+  closeMenus();
+  const grid = ui.result.grid;
+  const peaks = settings.peaks ? peaksOnGrid(visiblePeaks().shown) : [];
+  const style = {
+    colorFor,
+    width: settings.width,
+    indexWidth: settings.indexWidth,
+    peaks,
+    peakNames: settings.peakNames,
+    peakHeights: settings.peakHeights,
+  };
+  const name = exportName();
+  if (app.dataset.view === "3d") {
+    if (item.dataset.export === "png" && view3d) download(await view3d.toPng(), `${name}-3d.png`);
+    return;
+  }
+  if (item.dataset.export === "svg") exportSvg(ui.result, style, name);
+  if (item.dataset.export === "png") await exportPng(ui.result, style, name);
+  if (item.dataset.export === "geojson") {
+    exportGeoJson({
+      type: "FeatureCollection",
+      features: [
+        ...ui.geojson.features,
+        ...peaks.map((p) => ({
+          type: "Feature",
+          properties: { kind: "peak", name: p.name, elev: Math.round(p.ele) },
+          geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+        })),
+      ],
+    }, name);
+  }
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest?.(".menu-wrap")) closeMenus();
+  if (!e.target.closest?.(".search")) searchResults.hidden = true;
+});
+
+/* ---------- Place search (Nominatim) and recent history ---------- */
+const searchForm = $("#search");
+const searchInput = $("#search-input");
+const searchResults = $("#search-results");
+let searchTimer;
+let searchAbort;
+
+function menuItem(title, detail, onPick, icon = "") {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "menu-item";
+  b.setAttribute("role", "option");
+  b.innerHTML = `${icon}<span class="menu-item-text"><span></span><small></small></span>`;
+  const text = b.querySelector(".menu-item-text");
+  text.firstChild.textContent = title;
+  text.lastChild.textContent = detail;
+  b.addEventListener("click", onPick);
+  return b;
+}
+const PIN_ICON = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>';
+const AREA_ICON = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="2 1.5" /></svg>';
+const CLOCK_ICON = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3l2 1.5" /></svg>';
+
+function sectionHeading(text, action) {
+  const h = document.createElement("div");
+  h.className = "menu-heading";
+  h.textContent = text;
+  if (action) h.append(action);
+  return h;
+}
+
+// With an empty query the search menu lists recent places and areas.
+function showRecent() {
+  const { places, areas } = recent.get();
+  if (!places.length && !areas.length) { searchResults.hidden = true; return; }
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.className = "menu-heading-action";
+  clear.textContent = "Clear";
+  clear.addEventListener("click", () => { recent.clear(); searchResults.hidden = true; searchInput.focus(); });
+
+  const items = [];
+  if (places.length) {
+    items.push(sectionHeading("Recent places", clear));
+    for (const p of places) items.push(menuItem(p.name, p.detail, () => flyToPlace(p), CLOCK_ICON));
+  }
+  if (areas.length) {
+    items.push(sectionHeading("Recent areas", places.length ? null : clear));
+    for (const a of areas) {
+      items.push(menuItem(a.name ?? "Unnamed area", areaSize(a.bounds), () => reopenArea(a), AREA_ICON));
+    }
+  }
+  searchResults.replaceChildren(...items);
+  searchResults.hidden = false;
+}
+
+async function runSearch(q) {
+  searchAbort?.abort();
+  searchAbort = new AbortController();
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}`;
+  try {
+    const res = await fetch(url, { signal: searchAbort.signal, headers: { Accept: "application/json" } });
+    const results = await res.json();
+    searchResults.replaceChildren(
+      ...(results.length
+        ? results.map((r) => {
+            const [name, ...rest] = r.display_name.split(", ");
+            const [s, n, w, e] = r.boundingbox.map(Number);
+            const place = { name, detail: rest.slice(0, 3).join(", "), bounds: { west: w, south: s, east: e, north: n } };
+            return menuItem(place.name, place.detail, () => { recent.addPlace(place); flyToPlace(place); }, PIN_ICON);
+          })
+        : [Object.assign(document.createElement("div"), { className: "menu-empty", textContent: "No places found" })]),
+    );
+    searchResults.hidden = false;
+  } catch (err) {
+    if (err.name !== "AbortError") console.error(err);
+  }
+}
+
+function flyToPlace(place) {
+  searchResults.hidden = true;
+  searchInput.value = place.name;
+  const b = place.bounds;
+  map.fitBounds([[b.west, b.south], [b.east, b.north]], { padding: 60, maxZoom: 14, duration: 1200 });
+}
+
+function reopenArea(a) {
+  searchResults.hidden = true;
+  searchInput.value = a.name ?? "";
+  const b = a.bounds;
+  map.fitBounds([[b.west, b.south], [b.east, b.north]], { padding: 80, duration: 1200 });
+  setTool("pan");
+  setArea(b);
+}
+
+// Names a newly used area: the searched place it sits in, else a reverse
+// geocode of its centre, else its coordinates.
+async function rememberArea(bounds) {
+  const place = recent.placeFor(bounds);
+  const id = recent.addArea(bounds, place?.name);
+  ui.recentAreaId = id;
+  if (place || recent.get().areas.find((x) => x.id === id)?.name) return;
+  const lat = (bounds.south + bounds.north) / 2;
+  const lon = (bounds.west + bounds.east) / 2;
+  let name = `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`;
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=12&lat=${lat}&lon=${lon}`;
+    const r = await (await fetch(url, { headers: { Accept: "application/json" } })).json();
+    const ad = r.address ?? {};
+    name = ad.peak ?? ad.village ?? ad.town ?? ad.city ?? ad.municipality ?? ad.county ?? ad.state ?? r.name ?? name;
+  } catch {
+    // Offline or rate-limited: keep the coordinates.
+  }
+  recent.nameArea(id, name);
+}
+
+searchInput.addEventListener("focus", () => {
+  if (!searchInput.value.trim()) showRecent();
+});
+searchInput.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  const q = searchInput.value.trim();
+  if (!q) { showRecent(); return; }
+  if (q.length < 3) { searchResults.hidden = true; return; }
+  // Nominatim asks for at most one request per second.
+  searchTimer = setTimeout(() => runSearch(q), 600);
+});
+searchForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const first = searchResults.querySelector(".menu-item.is-active") ?? searchResults.querySelector(".menu-item");
+  if (first && !searchResults.hidden) first.click();
+  else if (searchInput.value.trim()) runSearch(searchInput.value.trim());
+});
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { searchResults.hidden = true; searchInput.blur(); return; }
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const items = [...searchResults.querySelectorAll(".menu-item")];
+  if (searchResults.hidden || !items.length) return;
+  e.preventDefault();
+  const i = items.findIndex((el) => el.classList.contains("is-active"));
+  const next = e.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
+  items.forEach((el, j) => el.classList.toggle("is-active", j === next));
+  items[next].scrollIntoView({ block: "nearest" });
+});
