@@ -108,7 +108,120 @@ export function createView3D(container) {
   let frame = 0;
   let surface = null;
   let lines = null;
-  let lineSets = []; // the built segments ({ pos, col, mat }), kept for SVG export
+  let lineSets = [];
+  let ditherMesh = null;
+
+  /* ---------- Dither ----------
+     The land as a lit surface, its shading turned into an ordered (8×8
+     Bayer) dot pattern: ink where the land is dark, background where lit.
+     Normals come from screen-space derivatives, so they follow the height
+     exaggeration; edge fade lightens the land toward its edges. */
+  const ditherMat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    extensions: { derivatives: true },
+    uniforms: {
+      uBg: { value: new THREE.Color("#ffffff") },
+      uLight: { value: new THREE.Vector3(-0.5, 0.7, -0.5).normalize() },
+      uContrast: { value: 1 },
+      uCell: { value: 2 },
+      uExtent: { value: new THREE.Vector2(1, 1) },
+      uFade: { value: 0 },
+    },
+    vertexShader: `
+      attribute vec3 color;
+      varying vec3 vInk;
+      varying vec3 vWorld;
+      varying vec2 vLocal;
+      void main() {
+        vInk = color;
+        vLocal = position.xz;
+        vec4 w = modelMatrix * vec4( position, 1.0 );
+        vWorld = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: `
+      uniform vec3 uBg;
+      uniform vec3 uLight;
+      uniform float uContrast;
+      uniform float uCell;
+      uniform vec2 uExtent;
+      uniform float uFade;
+      varying vec3 vInk;
+      varying vec3 vWorld;
+      varying vec2 vLocal;
+      float bayer2( vec2 a ) { a = floor( a ); return fract( a.x / 2.0 + a.y * a.y * 0.75 ); }
+      float bayer4( vec2 a ) { return bayer2( 0.5 * a ) * 0.25 + bayer2( a ); }
+      float bayer8( vec2 a ) { return bayer4( 0.5 * a ) * 0.25 + bayer2( a ); }
+      void main() {
+        vec3 n = normalize( cross( dFdx( vWorld ), dFdy( vWorld ) ) );
+        if ( n.y < 0.0 ) n = -n;
+        float lit = 0.26 + 0.74 * max( dot( n, uLight ), 0.0 );
+        lit = clamp( ( lit - 0.5 ) * uContrast + 0.5, 0.0, 1.0 );
+        if ( uFade > 0.0 ) {
+          vec2 d = 1.0 - abs( vLocal ) / uExtent; // 1 at the middle, 0 at the edge
+          float edge = min( d.x, d.y );
+          lit = mix( 1.0, lit, smoothstep( 0.0, uFade, edge ) );
+        }
+        float t = bayer8( gl_FragCoord.xy / uCell ) + 0.5 / 64.0;
+        gl_FragColor = vec4( lit > t ? uBg : vInk, 1.0 );
+      }`,
+  });
+
+  function addDither({ W, H, values, X, Y, Z }) {
+    const step = Math.max(1, Math.ceil(Math.max(W, H) / MAX_SURFACE));
+    const cols = Math.floor((W - 1) / step) + 1;
+    const rows = Math.floor((H - 1) / step) + 1;
+    const pos = new Float32Array(cols * rows * 3);
+    const col = new Float32Array(cols * rows * 3);
+    const c = new THREE.Color(style.color);
+    for (let r = 0; r < rows; r++) {
+      for (let q = 0; q < cols; q++) {
+        const gx = q * step;
+        const gy = r * step;
+        const v = values[gy * W + gx];
+        const i = (r * cols + q) * 3;
+        pos[i] = X(gx);
+        pos[i + 1] = Y(v);
+        pos[i + 2] = Z(gy);
+        if (style.byHeight) c.set(style.colorFor(v));
+        col[i] = c.r;
+        col[i + 1] = c.g;
+        col[i + 2] = c.b;
+      }
+    }
+    const idx = new Uint32Array((cols - 1) * (rows - 1) * 6);
+    let k = 0;
+    for (let r = 0; r < rows - 1; r++) {
+      for (let q = 0; q < cols - 1; q++) {
+        const a = r * cols + q;
+        const d = a + cols;
+        idx[k++] = a; idx[k++] = d; idx[k++] = a + 1;
+        idx[k++] = a + 1; idx[k++] = d; idx[k++] = d + 1;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    ditherMesh = new THREE.Mesh(geo, ditherMat);
+    // Dot size follows the pixel ratio, so exports keep the on-screen look.
+    ditherMesh.onBeforeRender = (r) => {
+      ditherMat.uniforms.uCell.value = Math.max(1, opts.ditherSize * r.getPixelRatio());
+    };
+    terrain.add(ditherMesh);
+  }
+
+  function applyDither() {
+    const u = ditherMat.uniforms;
+    u.uBg.value.set(opts.background);
+    u.uContrast.value = opts.ditherContrast;
+    u.uFade.value = opts.edgeFade;
+    u.uExtent.value.set(extent?.x || 1, extent?.z || 1);
+    // Sun: from the given compass direction, 40° above the horizon.
+    const az = THREE.MathUtils.degToRad(opts.ditherLight);
+    const el = THREE.MathUtils.degToRad(40);
+    u.uLight.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
+  } // the built segments ({ pos, col, mat }), kept for SVG export
   let indexLines = null;
   let maxY = 0;
   let extent = { x: SIZE / 2, z: SIZE / 2 }; // half the area's width and depth
@@ -126,7 +239,10 @@ export function createView3D(container) {
     background: "#ffffff",
     hideHidden: true,
     spin: false,
-    lineStyle: "contours", // "contours" | "ridges" (parallel profile lines)
+    lineStyle: "contours", // "contours" | "ridges" (parallel profile lines) | "dither"
+    ditherSize: 2, // px per dither cell
+    ditherLight: 315, // sun direction, degrees clockwise from north
+    ditherContrast: 1,
     ridgeCount: 90, // ridgelines across the area
     ridgeAngle: 45, // their direction, in degrees from east
     ridgeWidth: 1.5, // px at the middle of the view
@@ -138,6 +254,11 @@ export function createView3D(container) {
   let style = { color: "#ffffff", width: 1, indexWidth: 2.25, byHeight: false, colorFor: () => "#ffffff" };
 
   function clear() {
+    if (ditherMesh) {
+      terrain.remove(ditherMesh);
+      ditherMesh.geometry.dispose();
+      ditherMesh = null;
+    }
     for (const obj of [surface, lines, indexLines]) {
       if (!obj) continue;
       terrain.remove(obj);
@@ -300,6 +421,12 @@ export function createView3D(container) {
     toScene = { X, Z, Y, s, W, H, values };
     const space = { W, H, values, X, Y, Z };
 
+    if (opts.lineStyle === "dither") {
+      lineSets = [];
+      addDither(space);
+      applyDither();
+      return;
+    }
     if (opts.lineStyle === "ridges") {
       const set = { pos: [], col: [] };
       addRidges(set, space);
@@ -367,6 +494,7 @@ export function createView3D(container) {
     terrain.scale.y = opts.exaggeration;
     if (surface) surface.visible = opts.hideHidden;
     controls.autoRotate = opts.spin;
+    applyDither();
   }
 
   /* ---------- Camera ----------

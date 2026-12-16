@@ -989,6 +989,9 @@ const settings3d = {
   ridgeWidth: 1.5,
   ridgePerspective: true,
   edgeFade: 0,
+  ditherSize: 2,
+  ditherLight: 315,
+  ditherContrast: 1,
 };
 
 const DEFAULTS3D = structuredClone(settings3d);
@@ -1060,6 +1063,8 @@ function syncLineStyle() {
     b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.lineStyle));
   }
   $("#ridge-options").hidden = settings3d.lineStyle !== "ridges";
+  $("#dither-options").hidden = settings3d.lineStyle !== "dither";
+  app.dataset.lineStyle = settings3d.lineStyle;
   $("#contour-slot").dataset.lineStyle = settings3d.lineStyle;
 }
 // The contour controls: their own section on the map, inside 3D view in 3D.
@@ -1094,6 +1099,11 @@ for (const input of document.querySelectorAll("input[data-setting3d]")) {
     if (key === "ridgeWidth") {
       setSlider(input);
       $("#ridgeWidth-value").textContent = `${settings3d.ridgeWidth} px`;
+    }
+    if (key === "ditherSize" || key === "ditherLight" || key === "ditherContrast") {
+      setSlider(input);
+      const v = settings3d[key];
+      $(`#${key}-value`).textContent = key === "ditherSize" ? `${v} px` : key === "ditherLight" ? `${v}°` : `${v}×`;
     }
     if (key === "ridgeCount" || key === "ridgeAngle") {
       setSlider(input);
@@ -1365,6 +1375,10 @@ exportMenu.addEventListener("click", async (e) => {
   const name = exportName();
   if (app.dataset.view === "3d") {
     if (item.dataset.export === "png" && view3d) download(await view3d.toPng(), `${name}-3d.png`);
+    if (item.dataset.export === "svg" && view3d && settings3d.lineStyle === "dither") {
+      setStatus("Dither is a pixel pattern: export it as PNG");
+      return;
+    }
     if (item.dataset.export === "svg" && view3d) {
       setStatus("Drawing the 3D view as vectors…", "busy");
       await nextFrame();
@@ -1635,7 +1649,7 @@ function renderStyleThumbs(createView3D) {
     // The whole scene inside the card with a margin; its edges dissolve
     // (edge fade) so nothing looks cut off by the card.
     view.setCamera({ tilt: 30, turn: 0, zoom: 1 });
-    for (const style of ["contours", "ridges"]) {
+    for (const style of ["contours", "ridges", "dither"]) {
       view.setOptions({ lineStyle: style });
       const img = document.querySelector(`[data-thumb="${style}"]`);
       if (img) img.src = view.snapshot(2);

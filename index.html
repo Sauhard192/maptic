@@ -172,9 +172,35 @@
                 <img class="style-thumb" data-thumb="ridges" alt="" draggable="false" />
                 <span>Ridgelines</span>
               </button>
+              <button class="style-card" data-value="dither" aria-pressed="false">
+                <img class="style-thumb" data-thumb="dither" alt="" draggable="false" />
+                <span>Dither</span>
+              </button>
             </div>
           </div>
           <div class="contour-slot" id="contour-slot"></div>
+          <div class="stack" id="dither-options" hidden>
+            <label class="slider-row">
+              <span class="field-label">
+                <span>Dot size</span>
+                <button type="button" class="info" aria-label="About dot size" data-tip="The size of one dither dot, in screen pixels. Larger dots read as a coarser, more graphic print."></button>
+                <span class="field-value" id="ditherSize-value">2 px</span>
+              </span>
+              <input class="control-slider" type="range" min="1" max="8" step="1" value="2" data-setting3d="ditherSize" />
+            </label>
+            <label class="slider-row">
+              <span class="field-label">
+                <span>Light direction</span>
+                <button type="button" class="info" aria-label="About light direction" data-tip="The compass direction the sun shines from, in degrees: 0° is north, 90° east. Slopes facing it stay light; slopes facing away fill with dots."></button>
+                <span class="field-value" id="ditherLight-value">315°</span>
+              </span>
+              <input class="control-slider" type="range" min="0" max="345" step="15" value="315" data-setting3d="ditherLight" />
+            </label>
+            <label class="slider-row">
+              <span class="field-label"><span>Contrast</span><span class="field-value" id="ditherContrast-value">1×</span></span>
+              <input class="control-slider" type="range" min="0.5" max="2.5" step="0.1" value="1" data-setting3d="ditherContrast" />
+            </label>
+          </div>
           <div class="stack" id="ridge-options" hidden>
             <label class="slider-row">
               <span class="field-label"><span>Ridgelines</span><span class="field-value" id="ridgeCount-value">90</span></span>

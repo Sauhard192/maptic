@@ -1387,3 +1387,8 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .swatch { width: var(--control-height-default); height: var(--control-height-default); }
 .property-section { padding: var(--space-4); }
 .property-section ~ .property-section::before { left: var(--space-4); right: var(--space-4); }
+
+/* Dither draws no lines: line widths and hidden-line options don't apply. */
+.app[data-view="3d"][data-line-style="dither"] :is(.slider-row:has([data-setting="width"]), .slider-row:has([data-setting="indexWidth"]), .switch-label:has([data-setting3d="hideHidden"])) { display: none; }
+.app[data-view="3d"][data-line-style="dither"] .contour-slot .contour-only { display: none; }
+.style-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
