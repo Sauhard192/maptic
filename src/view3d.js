@@ -502,7 +502,8 @@ export function createView3D(container) {
       placePeaks();
     }
   }
-  new ResizeObserver(resize).observe(container);
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(container);
 
   // Surface height (scene units, exaggerated) under a scene x/z, or null off the area.
   function heightAt(x, z) {
@@ -663,6 +664,26 @@ export function createView3D(container) {
       cancelAnimationFrame(frame);
     },
     hasData: () => !!data,
+    /** The current view as a PNG data URL, at `scale` × its size (for thumbnails). */
+    snapshot(scale = 2) {
+      const ratio = renderer.getPixelRatio();
+      renderer.setPixelRatio(scale);
+      resize();
+      renderer.render(scene, camera);
+      const url = renderer.domElement.toDataURL("image/png");
+      renderer.setPixelRatio(ratio);
+      return url;
+    },
+    /** Stops the view and frees its WebGL context. */
+    dispose() {
+      visible = false;
+      cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      clear();
+      controls.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
     // Renders the current view at EXPORT_SIZE and returns a PNG blob.
     async toPng() {
       const w = container.clientWidth;

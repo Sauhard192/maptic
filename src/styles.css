@@ -1239,3 +1239,55 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 
 /* A switch that heads its own options sits with them as one group. */
 .stack > .switch-label + .stack { margin-top: calc(var(--space-2) - var(--space-4)); }
+
+/* 3D line style: image cards, like the background map picker. */
+.style-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--space-2);
+}
+.style-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-small);
+  background: var(--surface-control);
+}
+.style-thumb { object-fit: cover; }
+
+/* Empty 3D: "Use current view" picks an area; the map panel glows briefly
+   and a tip points at the area it chose. */
+.stage-empty .ui-button { margin-top: var(--space-4); }
+.app[data-view="3d"] #map.is-highlighted { animation: map-highlight 1.8s var(--ease-standard) both; }
+@keyframes map-highlight {
+  0% { box-shadow: var(--shadow-canvas), 0 0 0 0 var(--brand-200); }
+  25% { box-shadow: var(--shadow-canvas), 0 0 0 4px var(--brand-200); }
+  100% { box-shadow: var(--shadow-canvas), 0 0 0 0 transparent; }
+}
+.area-tip {
+  position: absolute;
+  z-index: 4;
+  padding: calc(var(--space-1) + var(--space-0-50)) var(--space-2-50);
+  border-radius: var(--radius-control);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font-size: var(--text-label-size);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  box-shadow: var(--shadow-popover);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: area-tip-in var(--duration-settle) var(--ease-settle) both;
+  transition: opacity 0.25s ease-out;
+}
+.area-tip[hidden] { display: none; }
+.area-tip.is-leaving { opacity: 0; }
+@keyframes area-tip-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.92); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app[data-view="3d"] #map.is-highlighted, .area-tip { animation: none; }
+}
+
+/* Offscreen stage for rendering the line style thumbnails (4:3). */
+.thumb-stage { position: fixed; left: -10000px; top: 0; width: 192px; height: 144px; }

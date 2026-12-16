@@ -98,7 +98,12 @@
           <span class="empty-art-slot"></span>
           <p class="stage-empty-title">No area yet</p>
           <p class="stage-empty-text">Draw an area or use the current view on the map, and its contours appear here in 3D.</p>
+          <button type="button" class="ui-button ui-button--primary" id="empty3d-view">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5V3a1 1 0 0 1 1-1h2.5M10.5 2H13a1 1 0 0 1 1 1v2.5M14 10.5V13a1 1 0 0 1-1 1h-2.5M5.5 14H3a1 1 0 0 1-1-1v-2.5" /></svg>
+            Use current view
+          </button>
         </div>
+        <div class="area-tip" id="area-tip" role="status" hidden>Contours from this area</div>
         <div class="split-handle view3d-only" id="split-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize map and 3D view" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
         <div class="stage-tools">
           <button class="ui-button ui-button--secondary tool-button" id="draw-btn" aria-pressed="false" aria-label="Draw an area" data-tip="Drag a rectangle on the map">
@@ -276,9 +281,15 @@
               <span id="linestyle-label">Lines</span>
               <button type="button" class="info" aria-label="About line styles" data-tip="Contours join points of equal height. Ridgelines cut the land into parallel slices and draw each slice's profile, like a ridgeline poster."></button>
             </div>
-            <div class="choices" role="group" aria-labelledby="linestyle-label" data-setting3d="lineStyle">
-              <button class="choice-option" data-value="contours" aria-pressed="true">Contours</button>
-              <button class="choice-option" data-value="ridges" aria-pressed="false">Ridgelines</button>
+            <div class="style-cards" role="group" aria-labelledby="linestyle-label" data-setting3d="lineStyle">
+              <button class="basemap-card" data-value="contours" aria-pressed="true">
+                <img class="style-thumb" data-thumb="contours" alt="" draggable="false" />
+                <span>Contours</span>
+              </button>
+              <button class="basemap-card" data-value="ridges" aria-pressed="false">
+                <img class="style-thumb" data-thumb="ridges" alt="" draggable="false" />
+                <span>Ridgelines</span>
+              </button>
             </div>
           </div>
           <label class="slider-row">

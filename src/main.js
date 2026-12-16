@@ -307,6 +307,41 @@ function useCurrentView() {
   setArea(normalise({ west: b.getWest() + dx, east: b.getEast() - dx, north: b.getNorth() - dy, south: b.getSouth() + dy }));
 }
 
+/* ---------- Empty 3D: "Use current view" ----------
+   Picks the area, then the map panel glows and a tip points at the area. */
+const areaTip = $("#area-tip");
+let areaTipTimer = 0;
+function placeAreaTip() {
+  if (!ui.area || areaTip.hidden) return;
+  const mapEl = $("#map");
+  // In the middle of the area, kept inside the map panel.
+  const p = map.project([(ui.area.west + ui.area.east) / 2, (ui.area.north + ui.area.south) / 2]);
+  const x = Math.min(mapEl.clientWidth - 90, Math.max(90, p.x));
+  const y = Math.min(mapEl.clientHeight - 40, Math.max(64, p.y));
+  areaTip.style.left = `${mapEl.offsetLeft + x}px`;
+  areaTip.style.top = `${mapEl.offsetTop + y}px`;
+}
+function showAreaTip() {
+  const mapEl = $("#map");
+  mapEl.classList.remove("is-highlighted");
+  void mapEl.offsetWidth; // restart the glow
+  mapEl.classList.add("is-highlighted");
+  clearTimeout(areaTipTimer);
+  areaTip.classList.remove("is-leaving");
+  areaTip.hidden = false;
+  placeAreaTip();
+  areaTipTimer = setTimeout(() => {
+    areaTip.classList.add("is-leaving");
+    areaTipTimer = setTimeout(() => (areaTip.hidden = true), 250);
+  }, 3500);
+}
+map.on("move", placeAreaTip);
+$("#empty3d-view").addEventListener("click", () => {
+  setTool("pan");
+  useCurrentView();
+  showAreaTip();
+});
+
 /* ---------- Map toolbar menus (Create contours, Export) ---------- */
 const menus = [
   { button: $("#export-btn"), menu: $("#export-menu") },
@@ -981,6 +1016,7 @@ async function ensureView3D() {
   if (view3d) return view3d;
   view3dLoading ??= import("./view3d.js").then(({ createView3D }) => {
     view3d = createView3D(scene3dEl);
+    renderStyleThumbs(createView3D);
     view3d.setOptions(settings3d);
     push3DStyle();
     view3d.onCameraChange(syncCompass);
@@ -1014,7 +1050,7 @@ for (const tab of document.querySelectorAll(".rail-tab")) {
 
 // 3D settings
 // 3D line style: contours or ridgelines.
-const lineStyleGroup = $('.choices[data-setting3d="lineStyle"]');
+const lineStyleGroup = $('[data-setting3d="lineStyle"]');
 function syncLineStyle() {
   for (const b of lineStyleGroup.querySelectorAll("[data-value]")) {
     b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.lineStyle));
@@ -1546,5 +1582,46 @@ syncBoldWidth();
       else collapsed.add(body.id);
       localStorage.setItem(KEY, JSON.stringify([...collapsed]));
     });
+  }
+}
+
+/* ---------- Line style thumbnails ----------
+   Real renders of one simple scene (two hills and a saddle) in each line
+   style, made with the 3D view itself the first time 3D opens. */
+function renderStyleThumbs(createView3D) {
+  const W = 120;
+  const H = 90;
+  const values = new Float32Array(W * H);
+  const hill = (x, y, cx, cy, r, h) => h * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * r * r));
+  let min = Infinity;
+  let max = -Infinity;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const v = 200 + hill(x, y, 48, 50, 17, 900) + hill(x, y, 84, 36, 12, 560) + hill(x, y, 30, 22, 14, 260);
+      values[y * W + x] = v;
+      min = Math.min(min, v);
+      max = Math.max(max, v);
+    }
+  }
+  const grid = { W, H, min, max, values };
+  const interval = 60;
+  const levels = traceContours(values, W, H, interval).map((t) => ({ ...t, index: false }));
+  const box = Object.assign(document.createElement("div"), { className: "thumb-stage" });
+  document.body.append(box);
+  const view = createView3D(box);
+  try {
+    view.setStyle({ color: "#30343c", byHeight: false, width: 1, indexWidth: 1, colorFor: () => "#30343c" });
+    view.setOptions({ background: "#f0f2f5", exaggeration: 1.6, hideHidden: true, ridgeCount: 34, ridgeWidth: 1, ridgePerspective: false, ridgeAngle: 0 });
+    view.setData({ grid, values, levels, cellMetres: 40 }, { newArea: true });
+    view.show();
+    view.setCamera({ tilt: 34, turn: 340, zoom: 1.7 }); // fill the card
+    for (const style of ["contours", "ridges"]) {
+      view.setOptions({ lineStyle: style });
+      const img = document.querySelector(`[data-thumb="${style}"]`);
+      if (img) img.src = view.snapshot(2);
+    }
+  } finally {
+    view.dispose();
+    box.remove();
   }
 }
