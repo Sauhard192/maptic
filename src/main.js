@@ -1496,7 +1496,7 @@ async function runSearch(q) {
         ? results.map((r) => {
             const [name, ...rest] = r.display_name.split(", ");
             const [s, n, w, e] = r.boundingbox.map(Number);
-            const place = { name, detail: rest.slice(0, 3).join(", "), bounds: { west: w, south: s, east: e, north: n } };
+            const place = { name, detail: rest.slice(0, 3).join(", "), bounds: { west: w, south: s, east: e, north: n }, lat: +r.lat, lon: +r.lon };
             return menuItem(place.name, place.detail, () => { recent.addPlace(place); flyToPlace(place); }, PIN_ICON);
           })
         : [noPlacesFound()]),
@@ -1507,9 +1507,29 @@ async function runSearch(q) {
   }
 }
 
+/* ---------- Search pin: marks the chosen place until the search is cleared ---------- */
+let placePin = null;
+function setPlacePin(place) {
+  placePin?.remove();
+  placePin = null;
+  if (!place) return;
+  const b = place.bounds;
+  // Older recent places have no point: use the middle of their bounds.
+  const lon = Number.isFinite(place.lon) ? place.lon : (b.west + b.east) / 2;
+  const lat = Number.isFinite(place.lat) ? place.lat : (b.south + b.north) / 2;
+  const el = document.createElement("div");
+  el.className = "place-pin";
+  el.innerHTML = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 31s10-10.2 10-18.5C22 6.4 17.5 2 12 2S2 6.4 2 12.5C2 20.8 12 31 12 31z"/><circle cx="12" cy="12.5" r="4"/></svg><span></span>`;
+  el.querySelector("span").textContent = place.name;
+  el.setAttribute("aria-label", place.name);
+  placePin = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([lon, lat]).addTo(map);
+  placePin.place = { name: place.name, bounds: b, lat, lon };
+}
+
 function flyToPlace(place) {
   searchResults.hidden = true;
   searchInput.value = place.name;
+  setPlacePin(place);
   const b = place.bounds;
   map.fitBounds([[b.west, b.south], [b.east, b.north]], { padding: 60, maxZoom: 14, duration: 1200 });
 }
@@ -1550,7 +1570,7 @@ searchInput.addEventListener("focus", () => {
 searchInput.addEventListener("input", () => {
   clearTimeout(searchTimer);
   const q = searchInput.value.trim();
-  if (!q) { showRecent(); return; }
+  if (!q) { setPlacePin(null); saveState(); showRecent(); return; }
   if (q.length < 3) { searchResults.hidden = true; return; }
   // Nominatim asks for at most one request per second.
   searchTimer = setTimeout(() => runSearch(q), 600);
@@ -1827,6 +1847,7 @@ function saveState() {
       view: app.dataset.view,
       map: { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() },
       camera: view3d?.hasData() ? view3d.getCamera() : savedCamera,
+      pin: placePin?.place ?? null,
     };
     try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {}
   }, 300);
@@ -1863,6 +1884,7 @@ function restoreState() {
     if (s3.background) setBackground(s3.background);
     applyContourStyle();
     if (state.map?.center) map.jumpTo(state.map);
+    if (state.pin) { setPlacePin(state.pin); searchInput.value = state.pin.name; }
     savedCamera = state.camera ?? null;
     if (state.view && state.view !== app.dataset.view) setView(state.view);
     // The area is drawn once the map's sources exist (see map "load").
