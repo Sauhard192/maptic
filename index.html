@@ -140,8 +140,12 @@
                 <input id="export-name" type="text" spellcheck="false" autocomplete="off" />
                 <small id="export-name-hint">Leave empty to use the suggested name.</small>
               </div>
+              <div class="export-frame view3d-only" role="group" aria-labelledby="export-frame-label">
+                <span class="export-frame-label" id="export-frame-label">Frame</span>
+                <div class="export-frame-grid" id="export-frame-grid"></div>
+              </div>
               <button class="menu-item" role="menuitem" data-export="svg">SVG <small class="map-only">Vector lines</small><small class="view3d-only">The 3D view as vector lines</small></button>
-              <button class="menu-item" role="menuitem" data-export="png">PNG <small class="map-only">Image, 2×</small><small class="view3d-only">The 3D view, 3200 px</small></button>
+              <button class="menu-item" role="menuitem" data-export="png">PNG <small class="map-only">Image, 2×</small><small class="view3d-only" id="png-size-hint">The 3D view, 3200 px</small></button>
               <button class="menu-item map-only" role="menuitem" data-export="geojson">GeoJSON <small>For GIS tools</small></button>
             </div>
           </div>

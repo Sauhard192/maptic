@@ -1113,10 +1113,7 @@ const DITHER_PATTERNS = [
   { value: "crosshatch", label: "Hatch" },
   { value: "noise", label: "Grain" },
 ];
-const aspectSelect = createSelect($("#aspect-select"), {
-  label: "aspect-label",
-  value: settings3d.exportAspect,
-  options: [
+const ASPECTS = [
     { value: "view", label: "Match the view" },
     { value: "1:1", label: "Square 1:1" },
     { value: "4:5", label: "Portrait 4:5" },
@@ -1126,14 +1123,51 @@ const aspectSelect = createSelect($("#aspect-select"), {
     { value: "3:2", label: "Landscape 3:2" },
     { value: "16:9", label: "Landscape 16:9" },
     { value: "21:9", label: "Wide 21:9" },
-  ],
-  onChange: (v) => {
-    settings3d.exportAspect = v;
-    view3d?.setOptions({ exportAspect: v });
-    syncResets();
-    saveState();
-  },
+];
+// One setter for the panel dropdown and the Export menu's frame picker.
+function setExportAspect(v) {
+  settings3d.exportAspect = v;
+  aspectSelect.set(v);
+  view3d?.setOptions({ exportAspect: v });
+  syncExportFrame();
+  syncResets();
+  saveState();
+}
+const aspectSelect = createSelect($("#aspect-select"), {
+  label: "aspect-label",
+  value: settings3d.exportAspect,
+  options: ASPECTS,
+  onChange: setExportAspect,
 });
+// Export menu: the same choices as small shapes.
+const frameGrid = $("#export-frame-grid");
+for (const o of ASPECTS) {
+  const [a, b] = o.value === "view" ? [0, 0] : o.value.split(":").map(Number);
+  const k = a ? 14 / Math.max(a, b) : 0;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "export-frame-option";
+  btn.dataset.value = o.value;
+  btn.setAttribute("aria-label", o.label);
+  btn.innerHTML = `<i style="width:${a ? Math.round(a * k) : 14}px;height:${a ? Math.round(b * k) : 10}px"${a ? "" : ' class="is-view"'}></i><span>${a ? o.value : "View"}</span>`;
+  btn.addEventListener("click", (e) => { e.stopPropagation(); setExportAspect(o.value); });
+  frameGrid.append(btn);
+}
+function syncExportFrame() {
+  for (const b of frameGrid.children) b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.exportAspect));
+  // The PNG's size, for the menu: 3200 px on the long side of the frame.
+  const el = $("#scene3d");
+  const w = el?.clientWidth || 4;
+  const h = el?.clientHeight || 3;
+  const [a, b] = settings3d.exportAspect === "view" ? [w, h] : settings3d.exportAspect.split(":").map(Number);
+  const r = a / b;
+  const fw = r > w / h ? h * r : w;
+  const fh = r > w / h ? h : w / r;
+  const k = 3200 / Math.max(fw, fh);
+  $("#png-size-hint").textContent = `The 3D view, ${Math.round(fw * k)} × ${Math.round(fh * k)} px`;
+}
+syncExportFrame();
+$("#export-btn").addEventListener("click", syncExportFrame); // the view may have been resized
 const patternSelect = createSelect($("#pattern-select"), {
   label: "ditherPattern-label",
   value: settings3d.ditherPattern,
@@ -1877,6 +1911,7 @@ keyedOption(rowOf($("#aspect-select")), settings3d, DEFAULTS3D, "exportAspect", 
   settings3d.exportAspect = v;
   aspectSelect.set(v);
   view3d?.setOptions({ exportAspect: v });
+  syncExportFrame();
 });
 keyedOption(rowOf($("#pattern-select")), settings3d, DEFAULTS3D, "ditherPattern", (v) => {
   settings3d.ditherPattern = v;

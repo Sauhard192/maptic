@@ -1542,3 +1542,22 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   background: rgb(16 19 24 / 0.72); color: #fff;
   font: 600 10px/1.4 Inter, sans-serif; font-variant-numeric: tabular-nums;
 }
+
+/* Export menu: frame (aspect ratio) picker, 3D only */
+.export-frame {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: 0 var(--space-3) var(--space-3); margin-bottom: var(--space-1);
+  border-bottom: var(--border-width-default) solid var(--border-subtle);
+}
+.export-frame-label { color: var(--text-secondary); font-size: var(--text-label-size); }
+.export-frame-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.export-frame-option {
+  display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px;
+  border: 1px solid var(--border-default); border-radius: var(--radius-control);
+  background: var(--surface-panel); color: var(--text-primary); font: inherit; font-size: 12px;
+  font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.export-frame-option:hover { background: var(--surface-hover); }
+.export-frame-option[aria-pressed="true"] { border-color: var(--brand-500); box-shadow: 0 0 0 1px var(--brand-500); color: var(--brand-600); }
+.export-frame-option i { flex: none; border: 1.5px solid currentColor; border-radius: 2px; opacity: 0.75; }
+.export-frame-option i.is-view { border-style: dashed; }
