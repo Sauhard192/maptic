@@ -1442,10 +1442,6 @@ exportMenu.addEventListener("click", async (e) => {
       download(await view3d.toPng(), `${name}-3d.png`);
       setStatus("PNG ready");
     }
-    if (item.dataset.export === "svg" && view3d && settings3d.lineStyle === "dither") {
-      setStatus("Dither is a pixel pattern: export it as PNG");
-      return;
-    }
     if (item.dataset.export === "svg" && view3d) {
       setStatus("Drawing the 3D view as vectors…", "busy");
       await nextFrame();
@@ -1453,7 +1449,7 @@ exportMenu.addEventListener("click", async (e) => {
         onProgress: (p) => setStatus(`Drawing the 3D view as vectors… ${Math.round(p * 100)}%`, "busy"),
       });
       download(new Blob([svg], { type: "image/svg+xml" }), `${name}-3d.svg`);
-      setStatus(settings3d.hillShade ? "SVG ready: lines only, export PNG to keep hill shading" : "SVG ready");
+      setStatus(settings3d.hillShade && settings3d.lineStyle !== "dither" ? "SVG ready: lines only, export PNG to keep hill shading" : "SVG ready");
     }
     return;
   }

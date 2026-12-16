@@ -289,7 +289,7 @@ export function createView3D(container) {
     ditherMesh = new THREE.Mesh(geo, ditherMat);
     // Dot size follows the pixel ratio, so exports keep the on-screen look.
     ditherMesh.onBeforeRender = (r) => {
-      ditherMat.uniforms.uCell.value = Math.max(1, opts.ditherSize * r.getPixelRatio());
+      ditherMat.uniforms.uCell.value = cellOverride ?? Math.max(1, opts.ditherSize * r.getPixelRatio());
     };
     terrain.add(ditherMesh);
   }
@@ -321,6 +321,117 @@ export function createView3D(container) {
   diff.quad.frustumCulled = false;
   diff.scene = new THREE.Scene().add(diff.quad);
   const drawSize = new THREE.Vector2();
+  let cellOverride = null; // dither cell size for an off-screen render (SVG export)
+
+  /* ---------- Dither as vectors ----------
+     Cell patterns (Bayer, Grain, error diffusion) are rendered at one pixel
+     per cell; each row's runs of ink become rectangles, by colour. Halftone
+     dots become real circles, sized by the shade at their centre. Lines and
+     Hatch are traced at screen resolution. */
+  function renderToBuffer(W, H, { shade = false, cell = null } = {}) {
+    const target = new THREE.WebGLRenderTarget(W, H, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    const buf = new Uint8Array(W * H * 4);
+    const bg = scene.background;
+    const clear = renderer.getClearColor(new THREE.Color());
+    const clearAlpha = renderer.getClearAlpha();
+    scene.background = null;
+    cellOverride = cell;
+    ditherMat.uniforms.uShadeOut.value = shade ? 1 : 0;
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(0x000000, shade ? 1 : 0); // shade: off the land is lit; else: empty
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.readRenderTargetPixels(target, 0, 0, W, H, buf);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(clear, clearAlpha);
+    scene.background = bg;
+    cellOverride = null;
+    ditherMat.uniforms.uShadeOut.value = 0;
+    target.dispose();
+    return buf;
+  }
+  const hex2 = (n) => n.toString(16).padStart(2, "0");
+
+  function ditherSvg(w, h) {
+    const pat = opts.ditherPattern;
+    const u = ditherMat.uniforms;
+    const bgBytes = [u.uBg.value.r, u.uBg.value.g, u.uBg.value.b].map((v) => Math.round(v * 255));
+    if (pat === "halftone") return halftoneSvg(w, h);
+    let W, H, px;
+    if (DIFFUSION[pat]) {
+      // The diffusion pass at screen scale (one pixel per cell).
+      renderView();
+      W = diff.target.width;
+      H = diff.target.height;
+      px = diff.out;
+    } else if (pat === "lines" || pat === "crosshatch") {
+      W = w;
+      H = h;
+      px = renderToBuffer(W, H, { cell: opts.ditherSize });
+    } else {
+      W = Math.max(1, Math.round(w / opts.ditherSize));
+      H = Math.max(1, Math.round(h / opts.ditherSize));
+      px = renderToBuffer(W, H, { cell: 1 });
+    }
+    // Runs of one ink colour along each row (the buffer is bottom-up).
+    const paths = new Map();
+    for (let y = 0; y < H; y++) {
+      const row = H - 1 - y;
+      let x = 0;
+      while (x < W) {
+        const o = (y * W + x) * 4;
+        const empty = px[o + 3] === 0 || (px[o] === bgBytes[0] && px[o + 1] === bgBytes[1] && px[o + 2] === bgBytes[2]);
+        if (empty) { x++; continue; }
+        const r = px[o], g = px[o + 1], b = px[o + 2];
+        let end = x + 1;
+        while (end < W) {
+          const e = (y * W + end) * 4;
+          if (px[e + 3] === 0 || px[e] !== r || px[e + 1] !== g || px[e + 2] !== b) break;
+          end++;
+        }
+        const key = `#${hex2(r)}${hex2(g)}${hex2(b)}`;
+        if (!paths.has(key)) paths.set(key, []);
+        paths.get(key).push(`M${x} ${row}h${end - x}v1h-${end - x}z`);
+        x = end;
+      }
+    }
+    const out = [`<g transform="scale(${(w / W).toFixed(5)} ${(h / H).toFixed(5)})" shape-rendering="crispEdges">`];
+    for (const [fill, d] of paths) out.push(`<path fill="${fill}" d="${d.join("")}"/>`);
+    out.push(`</g>`);
+    return out;
+  }
+
+  function halftoneSvg(w, h) {
+    // Shade (alpha) and ink colour at every screen pixel.
+    const buf = renderToBuffer(w, h, { shade: true });
+    const P = opts.ditherSize * 3; // dot spacing, as in the shader
+    const R = Math.SQRT1_2;
+    // The 45° grid's extent over the screen.
+    const corners = [[0, 0], [w, 0], [0, h], [w, h]].map(([x, y]) => [(R * (x + y)) / P, (R * (y - x)) / P]);
+    const [i0, i1] = [Math.floor(Math.min(...corners.map((c) => c[0]))), Math.ceil(Math.max(...corners.map((c) => c[0])))];
+    const [j0, j1] = [Math.floor(Math.min(...corners.map((c) => c[1]))), Math.ceil(Math.max(...corners.map((c) => c[1])))];
+    const dots = new Map();
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const tx = i + 0.5;
+        const ty = j + 0.5;
+        const fx = R * (tx - ty) * P;
+        const fy = R * (tx + ty) * P;
+        if (fx < 0 || fy < 0 || fx >= w || fy >= h) continue;
+        const o = (Math.floor(fy) * w + Math.floor(fx)) * 4;
+        const ink = 1 - buf[o + 3] / 255;
+        if (ink < 0.004) continue;
+        const r = Math.sqrt(ink / Math.PI) * P;
+        const key = `#${hex2(buf[o])}${hex2(buf[o + 1])}${hex2(buf[o + 2])}`;
+        if (!dots.has(key)) dots.set(key, []);
+        // SVG y runs down; the buffer's runs up.
+        dots.get(key).push(`<circle cx="${fx.toFixed(2)}" cy="${(h - fy).toFixed(2)}" r="${r.toFixed(2)}"/>`);
+      }
+    }
+    const out = [];
+    for (const [fill, cs] of dots) out.push(`<g fill="${fill}">${cs.join("")}</g>`);
+    return out;
+  }
   const clearColour = new THREE.Color();
 
   /** Renders the view: as is, or through error diffusion when that's the dither. */
@@ -1026,6 +1137,22 @@ export function createView3D(container) {
     updateControls();
     scene.updateMatrixWorld(true);
     camera.updateMatrixWorld(true);
+    if (ditherMesh) {
+      // Dither: the dots as shapes, at screen size (pixel ratio 1).
+      const ratio = renderer.getPixelRatio();
+      renderer.setPixelRatio(1);
+      renderer.setSize(w, h, false);
+      let body;
+      try {
+        body = ditherSvg(w, h);
+      } finally {
+        renderer.setPixelRatio(ratio);
+        renderer.setSize(w, h, false);
+        renderView();
+      }
+      onProgress?.(1);
+      return svgDocument(w, h, body);
+    }
     const depth = readSurfaceDepth(w, h);
     const toWorld = terrain.matrixWorld;
     const view = camera.matrixWorldInverse;
@@ -1113,18 +1240,24 @@ export function createView3D(container) {
       close();
     }
     onProgress?.(1);
+    const body = [`<g fill="none" stroke-linecap="round" stroke-linejoin="round">`];
+    for (const [key, paths] of groups) {
+      const [stroke, width] = key.split("|");
+      body.push(`<path stroke="${stroke}" stroke-width="${width}" d="${paths.join("")}"/>`);
+    }
+    body.push(`</g>`);
+    return svgDocument(w, h, body);
+  }
+
+  // The SVG file: background, the drawing, then peaks and pins on top.
+  function svgDocument(w, h, body) {
     const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
     const parts = [
       `<?xml version="1.0" encoding="UTF-8"?>`,
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
       `<rect width="100%" height="100%" fill="${esc(opts.background)}"/>`,
-      `<g fill="none" stroke-linecap="round" stroke-linejoin="round">`,
+      ...body,
     ];
-    for (const [key, paths] of groups) {
-      const [stroke, width] = key.split("|");
-      parts.push(`<path stroke="${stroke}" stroke-width="${width}" d="${paths.join("")}"/>`);
-    }
-    parts.push(`</g>`);
     // Peaks, as shown on screen.
     const peaksShown = projectPeaks(w, h);
     if (peaksShown.length) {
