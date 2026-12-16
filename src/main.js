@@ -1009,6 +1009,7 @@ const settings3d = {
   ditherLight: 315,
   ditherContrast: 1,
   ditherPattern: "ordered",
+  exportAspect: "view",
   hillShade: false,
   hillShadeStrength: 0.6,
 };
@@ -1112,6 +1113,27 @@ const DITHER_PATTERNS = [
   { value: "crosshatch", label: "Hatch" },
   { value: "noise", label: "Grain" },
 ];
+const aspectSelect = createSelect($("#aspect-select"), {
+  label: "aspect-label",
+  value: settings3d.exportAspect,
+  options: [
+    { value: "view", label: "Match the view" },
+    { value: "1:1", label: "Square 1:1" },
+    { value: "4:5", label: "Portrait 4:5" },
+    { value: "3:4", label: "Portrait 3:4" },
+    { value: "2:3", label: "Portrait 2:3" },
+    { value: "9:16", label: "Story 9:16" },
+    { value: "3:2", label: "Landscape 3:2" },
+    { value: "16:9", label: "Landscape 16:9" },
+    { value: "21:9", label: "Wide 21:9" },
+  ],
+  onChange: (v) => {
+    settings3d.exportAspect = v;
+    view3d?.setOptions({ exportAspect: v });
+    syncResets();
+    saveState();
+  },
+});
 const patternSelect = createSelect($("#pattern-select"), {
   label: "ditherPattern-label",
   value: settings3d.ditherPattern,
@@ -1851,6 +1873,11 @@ for (const [attr, obj, defs] of [["setting", settings, DEFAULTS], ["setting3d", 
     keyedOption(rowOf(group), obj, defs, group.dataset[attr], (v) => group.querySelector(`[data-value="${v}"]`)?.click());
   }
 }
+keyedOption(rowOf($("#aspect-select")), settings3d, DEFAULTS3D, "exportAspect", (v) => {
+  settings3d.exportAspect = v;
+  aspectSelect.set(v);
+  view3d?.setOptions({ exportAspect: v });
+});
 keyedOption(rowOf($("#pattern-select")), settings3d, DEFAULTS3D, "ditherPattern", (v) => {
   settings3d.ditherPattern = v;
   patternSelect.set(v);

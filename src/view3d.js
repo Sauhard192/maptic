@@ -537,6 +537,7 @@ export function createView3D(container) {
   let peaks = []; // [{ gx, gy, ele, name, el, label, w, h }]
   let peakText = { names: true, heights: true };
   const opts = {
+    exportAspect: "view", // "view" (as on screen) or "w:h"
     exaggeration: 1.5,
     background: "#ffffff",
     hideHidden: true,
@@ -948,8 +949,9 @@ export function createView3D(container) {
     applyRidgeWidth();
     // Setting the size clears the canvas; draw now rather than next frame,
     // so it never shows blank while the panel is being resized.
-    if (visible) {
+    if (visible && !exporting) {
       renderView();
+      drawPreview(true);
       placePeaks();
     }
   }
@@ -1131,10 +1133,10 @@ export function createView3D(container) {
 
   // onProgress(0..1) is called between chunks; the work yields to the page
   // every ~30 ms, so a dense view never freezes it.
-  async function toSvg({ onProgress } = {}) {
-    const w = Math.round(container.clientWidth);
-    const h = Math.round(container.clientHeight);
-    updateControls();
+  function toSvg(options = {}) {
+    return withFrame((W, H) => svgInFrame(W, H, options));
+  }
+  async function svgInFrame(w, h, { onProgress } = {}) {
     scene.updateMatrixWorld(true);
     camera.updateMatrixWorld(true);
     if (ditherMesh) {
@@ -1147,8 +1149,6 @@ export function createView3D(container) {
         body = ditherSvg(w, h);
       } finally {
         renderer.setPixelRatio(ratio);
-        renderer.setSize(w, h, false);
-        renderView();
       }
       onProgress?.(1);
       return svgDocument(w, h, body);
@@ -1324,10 +1324,142 @@ export function createView3D(container) {
     }
   }
 
+  /* ---------- Export frame ----------
+     Exports can use another aspect ratio than the view. The frame always
+     contains the view: narrower adds room above and below, wider adds room
+     at the sides, so nothing on screen is cut off. */
+  function exportAspect() {
+    const [a, b] = String(opts.exportAspect).split(":").map(Number);
+    return a > 0 && b > 0 ? a / b : null;
+  }
+  /** CSS size of the export frame. */
+  function frameSize() {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    const a = exportAspect();
+    if (!a) return { W: w, H: h };
+    return a > w / h ? { W: Math.round(h * a), H: h } : { W: w, H: Math.round(w / a) };
+  }
+  /** Points the camera (and line widths) at a W×H frame; returns an undo. */
+  function enterFrame(W, H) {
+    const saved = { fov: camera.fov, aspect: camera.aspect };
+    const viewAspect = camera.aspect;
+    const a = W / H;
+    if (a < viewAspect) {
+      // Keep the view's width in sight: widen the vertical field of view.
+      const halfH = Math.atan(Math.tan(rad(camera.fov / 2)) * viewAspect);
+      camera.fov = deg(2 * Math.atan(Math.tan(halfH) / a));
+    }
+    camera.aspect = a;
+    camera.updateProjectionMatrix();
+    for (const m of [lineMat, indexMat, ridgeMat]) m.resolution.set(W, H);
+    return () => {
+      camera.fov = saved.fov;
+      camera.aspect = saved.aspect;
+      camera.updateProjectionMatrix();
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      for (const m of [lineMat, indexMat, ridgeMat]) m.resolution.set(w, h);
+    };
+  }
+  // While an export renders, the live view pauses (the camera is borrowed).
+  let exporting = false;
+  async function withFrame(fn) {
+    updateControls();
+    const { W, H } = frameSize();
+    exporting = true;
+    const leave = enterFrame(W, H);
+    try {
+      return await fn(W, H);
+    } finally {
+      leave();
+      exporting = false;
+      resize();
+    }
+  }
+
+  /* The corner preview: the export frame, drawn small in the view's corner.
+     It is rendered a few times larger off-screen and averaged down, so lines
+     thinner than a pixel read as tone (as in a scaled-down image) rather
+     than filling in. Redrawn a few times a second. */
+  const previewEl = document.createElement("div");
+  previewEl.className = "export-preview";
+  previewEl.hidden = true;
+  previewEl.innerHTML = `<canvas></canvas><span class="export-preview-label"></span>`;
+  container.append(previewEl);
+  const previewCanvas = previewEl.firstElementChild;
+  const previewTarget = new THREE.WebGLRenderTarget(1, 1);
+  previewTarget.texture.colorSpace = THREE.SRGBColorSpace; // as on screen
+  let previewAt = 0;
+  let previewBuf = new Uint8Array(4);
+  function drawPreview(force = false) {
+    const a = exportAspect();
+    previewEl.hidden = !a || !data;
+    if (previewEl.hidden) return;
+    const now = performance.now();
+    if (!force && now - previewAt < 150) return;
+    previewAt = now;
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    const { W, H } = frameSize();
+    const box = Math.min(160, w * 0.36, h * 0.36);
+    const s = box / Math.max(W, H);
+    const pw = Math.max(8, Math.round(W * s));
+    const ph = Math.max(8, Math.round(H * s));
+    const m = 12;
+    Object.assign(previewEl.style, { left: `${w - pw - m}px`, top: `${h - ph - m}px`, width: `${pw}px`, height: `${ph}px` });
+    previewEl.lastElementChild.textContent = opts.exportAspect;
+    // Off-screen at SS× the preview's device pixels, then box-averaged.
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const SS = 3;
+    const cw = Math.round(pw * dpr);
+    const ch = Math.round(ph * dpr);
+    const RW = cw * SS;
+    const RH = ch * SS;
+    if (previewTarget.width !== RW || previewTarget.height !== RH) {
+      previewTarget.setSize(RW, RH);
+      previewBuf = new Uint8Array(RW * RH * 4);
+    }
+    const leave = enterFrame(W, H);
+    cellOverride = Math.max(1, opts.ditherSize * (RW / W));
+    renderer.setRenderTarget(previewTarget);
+    renderer.render(scene, camera);
+    renderer.readRenderTargetPixels(previewTarget, 0, 0, RW, RH, previewBuf);
+    renderer.setRenderTarget(null);
+    cellOverride = null;
+    leave();
+    if (previewCanvas.width !== cw || previewCanvas.height !== ch) {
+      previewCanvas.width = cw;
+      previewCanvas.height = ch;
+    }
+    const ctx = previewCanvas.getContext("2d");
+    const img = ctx.createImageData(cw, ch);
+    const n = SS * SS;
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        let r = 0, g = 0, b = 0;
+        for (let sy = 0; sy < SS; sy++) {
+          // The buffer is bottom-up; the canvas top-down.
+          const row = RH - 1 - (y * SS + sy);
+          let o = (row * RW + x * SS) * 4;
+          for (let sx = 0; sx < SS; sx++, o += 4) { r += previewBuf[o]; g += previewBuf[o + 1]; b += previewBuf[o + 2]; }
+        }
+        const d = (y * cw + x) * 4;
+        img.data[d] = r / n;
+        img.data[d + 1] = g / n;
+        img.data[d + 2] = b / n;
+        img.data[d + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
   function loop() {
     frame = requestAnimationFrame(loop);
+    if (exporting) return;
     updateControls();
     renderView();
+    drawPreview();
     placePeaks();
   }
 
@@ -1416,9 +1548,13 @@ export function createView3D(container) {
     },
     // Renders the current view at EXPORT_SIZE and returns a PNG blob.
     toSvg,
-    async toPng() {
-      const w = container.clientWidth;
-      const h = container.clientHeight;
+    toPng() {
+      return withFrame((W, H) => pngInFrame(W, H));
+    },
+  };
+
+  async function pngInFrame(w, h) {
+    {
       const ratio = renderer.getPixelRatio();
       const k = EXPORT_SIZE / Math.max(w, h);
       renderer.setPixelRatio(k);
@@ -1430,16 +1566,16 @@ export function createView3D(container) {
       out.height = renderer.domElement.height;
       const ctx = out.getContext("2d");
       ctx.drawImage(renderer.domElement, 0, 0);
-      // Back to screen size straight away: the live view keeps drawing
-      // every frame, and must not do so at export size while encoding.
+      // Where peaks and pins fall in the frame, before the camera goes back.
+      const peaksShown = projectPeaks(w, h);
+      const pinsShown = projectPins(w, h);
+      // Back to screen size straight away (the live view resumes after).
       renderer.setPixelRatio(ratio);
-      renderer.setSize(w, h, false);
-      renderView();
       const { ink, halo } = peakInk();
       ctx.scale(k, k);
       ctx.textAlign = "center";
       ctx.lineJoin = "round";
-      for (const o of projectPeaks(w, h)) {
+      for (const o of peaksShown) {
         ctx.fillStyle = ink;
         ctx.beginPath();
         ctx.moveTo(o.sx, o.sy - 7);
@@ -1463,7 +1599,7 @@ export function createView3D(container) {
         }
       }
       // Pins: icon on the point, label above it.
-      for (const o of projectPins(w, h)) {
+      for (const o of pinsShown) {
         await o.p.img.decode().catch(() => {});
         ctx.drawImage(o.p.img, o.sx - PIN / 2, o.sy - PIN, PIN, PIN);
         if (!o.p.label) continue;
@@ -1475,6 +1611,6 @@ export function createView3D(container) {
         ctx.fillText(o.p.label, o.sx, o.sy - PIN - 4);
       }
       return new Promise((r) => out.toBlob(r, "image/png"));
-    },
-  };
+    }
+  }
 }
