@@ -151,7 +151,20 @@ export function createView3D(container) {
      Bayer) dot pattern: ink where the land is dark, background where lit.
      Normals come from screen-space derivatives, so they follow the height
      exaggeration; edge fade lightens the land toward its edges. */
-  const DITHER_PATTERNS = ["ordered", "halftone", "lines", "crosshatch", "noise"];
+  // Shader patterns, by uPattern index. "ordered" is Bayer 8×8 (its old name).
+  const DITHER_PATTERNS = ["ordered", "halftone", "lines", "crosshatch", "noise", "bayer2", "bayer4"];
+  /* Error diffusion: each cell is set to ink or paper, and the difference
+     is passed on to the cells not yet visited, in these proportions
+     ([dx, dy, weight], dy = rows below). Too serial for a shader, so the
+     shading is drawn at one pixel per cell, diffused here, and drawn back. */
+  const DIFFUSION = {
+    "floyd-steinberg": { div: 16, k: [[1, 0, 7], [-1, 1, 3], [0, 1, 5], [1, 1, 1]] },
+    atkinson: { div: 8, k: [[1, 0, 1], [2, 0, 1], [-1, 1, 1], [0, 1, 1], [1, 1, 1], [0, 2, 1]] },
+    jarvis: { div: 48, k: [[1, 0, 7], [2, 0, 5], [-2, 1, 3], [-1, 1, 5], [0, 1, 7], [1, 1, 5], [2, 1, 3], [-2, 2, 1], [-1, 2, 3], [0, 2, 5], [1, 2, 3], [2, 2, 1]] },
+    stucki: { div: 42, k: [[1, 0, 8], [2, 0, 4], [-2, 1, 2], [-1, 1, 4], [0, 1, 8], [1, 1, 4], [2, 1, 2], [-2, 2, 1], [-1, 2, 2], [0, 2, 4], [1, 2, 2], [2, 2, 1]] },
+    sierra: { div: 32, k: [[1, 0, 5], [2, 0, 3], [-2, 1, 2], [-1, 1, 4], [0, 1, 5], [1, 1, 4], [2, 1, 2], [-1, 2, 2], [0, 2, 3], [1, 2, 2]] },
+    burkes: { div: 32, k: [[1, 0, 8], [2, 0, 4], [-2, 1, 2], [-1, 1, 4], [0, 1, 8], [1, 1, 4], [2, 1, 2]] },
+  };
   const ditherMat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     extensions: { derivatives: true },
@@ -163,6 +176,7 @@ export function createView3D(container) {
       uExtent: { value: new THREE.Vector2(1, 1) },
       uFade: { value: 0 },
       uPattern: { value: 0 },
+      uShadeOut: { value: 0 }, // 1: write ink colour + shade (alpha) for diffusion
     },
     vertexShader: `
       attribute vec3 color;
@@ -184,6 +198,7 @@ export function createView3D(container) {
       uniform vec2 uExtent;
       uniform float uFade;
       uniform int uPattern;
+      uniform float uShadeOut;
       varying vec3 vInk;
       varying vec3 vWorld;
       varying vec2 vLocal;
@@ -216,6 +231,8 @@ export function createView3D(container) {
         if ( uPattern == 4 ) { // noise: random threshold, a grainy print
           return ink > hash( floor( f / uCell ) );
         }
+        if ( uPattern == 5 ) return ink > 1.0 - ( bayer2( f / uCell ) + 0.5 / 4.0 );
+        if ( uPattern == 6 ) return ink > 1.0 - ( bayer4( f / uCell ) + 0.5 / 16.0 );
         return ink > 1.0 - ( bayer8( f / uCell ) + 0.5 / 64.0 ); // ordered (Bayer)
       }
       void main() {
@@ -228,6 +245,7 @@ export function createView3D(container) {
           float edge = min( d.x, d.y );
           lit = mix( 1.0, lit, smoothstep( 0.0, uFade, edge ) );
         }
+        if ( uShadeOut > 0.5 ) { gl_FragColor = vec4( vInk, lit ); return; }
         gl_FragColor = vec4( inked( 1.0 - lit ) ? vInk : uBg, 1.0 );
       }`,
   });
@@ -282,6 +300,97 @@ export function createView3D(container) {
     const el = THREE.MathUtils.degToRad(40);
     return target.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
   }
+  // The diffusion pass: a small target for the shading, and a screen quad
+  // that draws the diffused cells back, unfiltered, at full size.
+  const diff = {
+    target: new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true }),
+    buf: new Uint8Array(4),
+    lum: new Float32Array(1),
+    tex: null,
+    quad: null,
+    cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
+  };
+  diff.mat = new THREE.ShaderMaterial({
+    uniforms: { tMap: { value: null } },
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }",
+    fragmentShader: "uniform sampler2D tMap; varying vec2 vUv; void main() { gl_FragColor = vec4( texture2D( tMap, vUv ).rgb, 1.0 ); }",
+  });
+  diff.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), diff.mat);
+  diff.quad.frustumCulled = false;
+  diff.scene = new THREE.Scene().add(diff.quad);
+  const drawSize = new THREE.Vector2();
+  const clearColour = new THREE.Color();
+
+  /** Renders the view: as is, or through error diffusion when that's the dither. */
+  function renderView() {
+    const kernel = ditherMesh && DIFFUSION[opts.ditherPattern];
+    if (!kernel) { renderer.render(scene, camera); return; }
+    renderer.getDrawingBufferSize(drawSize);
+    const cell = Math.max(1, opts.ditherSize * renderer.getPixelRatio());
+    const w = Math.max(1, Math.round(drawSize.x / cell));
+    const h = Math.max(1, Math.round(drawSize.y / cell));
+    if (diff.target.width !== w || diff.target.height !== h) {
+      diff.target.setSize(w, h);
+      diff.buf = new Uint8Array(w * h * 4);
+      diff.lum = new Float32Array(w * h);
+      diff.out = new Uint8Array(w * h * 4);
+      diff.tex?.dispose();
+      diff.tex = new THREE.DataTexture(diff.out, w, h, THREE.RGBAFormat);
+      diff.tex.magFilter = diff.tex.minFilter = THREE.NearestFilter;
+      diff.mat.uniforms.tMap.value = diff.tex;
+    }
+    // 1. Shade (alpha) and ink colour per cell. Off the land: lit, no ink.
+    const u = ditherMat.uniforms;
+    const bg = scene.background;
+    renderer.getClearColor(clearColour);
+    const clearAlpha = renderer.getClearAlpha();
+    scene.background = null;
+    u.uShadeOut.value = 1;
+    renderer.setRenderTarget(diff.target);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.readRenderTargetPixels(diff.target, 0, 0, w, h, diff.buf);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(clearColour, clearAlpha);
+    scene.background = bg;
+    u.uShadeOut.value = 0;
+    // 2. Diffuse, top row first (the buffer is bottom-up), serpentine.
+    const { buf, lum, out } = diff;
+    for (let i = 0; i < w * h; i++) lum[i] = buf[i * 4 + 3] / 255;
+    const bgR = Math.round(u.uBg.value.r * 255);
+    const bgG = Math.round(u.uBg.value.g * 255);
+    const bgB = Math.round(u.uBg.value.b * 255);
+    const { div, k } = kernel;
+    for (let row = 0; row < h; row++) {
+      const y = h - 1 - row;
+      const flip = row & 1;
+      for (let c = 0; c < w; c++) {
+        const x = flip ? w - 1 - c : c;
+        const i = y * w + x;
+        const v = lum[i];
+        const ink = v < 0.5;
+        const err = v - (ink ? 0 : 1);
+        const o = i * 4;
+        if (ink) { out[o] = buf[o]; out[o + 1] = buf[o + 1]; out[o + 2] = buf[o + 2]; }
+        else { out[o] = bgR; out[o + 1] = bgG; out[o + 2] = bgB; }
+        out[o + 3] = 255;
+        if (err === 0) continue;
+        for (let n = 0; n < k.length; n++) {
+          const nx = x + (flip ? -k[n][0] : k[n][0]);
+          const ny = y - k[n][1];
+          if (nx < 0 || nx >= w || ny < 0) continue;
+          lum[ny * w + nx] += (err * k[n][2]) / div;
+        }
+      }
+    }
+    diff.tex.needsUpdate = true;
+    // 3. Draw the cells at full size; DOM overlays (peaks, pins) sit on top.
+    renderer.render(diff.scene, diff.cam);
+  }
+
   function applyShade() {
     shade.uShade.value = opts.lineStyle === "dither" || !opts.hillShade ? 0 : opts.hillShadeStrength;
     sunVector(shade.uShadeLight.value);
@@ -292,7 +401,7 @@ export function createView3D(container) {
   }
   function applyDither() {
     const u = ditherMat.uniforms;
-    u.uPattern.value = DITHER_PATTERNS.indexOf(opts.ditherPattern);
+    u.uPattern.value = Math.max(0, DITHER_PATTERNS.indexOf(opts.ditherPattern));
     u.uBg.value.set(opts.background);
     u.uContrast.value = opts.ditherContrast;
     u.uFade.value = opts.edgeFade;
@@ -729,7 +838,7 @@ export function createView3D(container) {
     // Setting the size clears the canvas; draw now rather than next frame,
     // so it never shows blank while the panel is being resized.
     if (visible) {
-      renderer.render(scene, camera);
+      renderView();
       placePeaks();
     }
   }
@@ -1085,7 +1194,7 @@ export function createView3D(container) {
   function loop() {
     frame = requestAnimationFrame(loop);
     updateControls();
-    renderer.render(scene, camera);
+    renderView();
     placePeaks();
   }
 
@@ -1157,7 +1266,7 @@ export function createView3D(container) {
       const ratio = renderer.getPixelRatio();
       renderer.setPixelRatio(scale);
       resize();
-      renderer.render(scene, camera);
+      renderView();
       const url = renderer.domElement.toDataURL("image/png");
       renderer.setPixelRatio(ratio);
       return url;
@@ -1181,7 +1290,7 @@ export function createView3D(container) {
       const k = EXPORT_SIZE / Math.max(w, h);
       renderer.setPixelRatio(k);
       renderer.setSize(w, h, false);
-      renderer.render(scene, camera);
+      renderView();
       // Copy the render and draw the peaks over it, as they're shown on screen.
       const out = document.createElement("canvas");
       out.width = renderer.domElement.width;
@@ -1192,7 +1301,7 @@ export function createView3D(container) {
       // every frame, and must not do so at export size while encoding.
       renderer.setPixelRatio(ratio);
       renderer.setSize(w, h, false);
-      renderer.render(scene, camera);
+      renderView();
       const { ink, halo } = peakInk();
       ctx.scale(k, k);
       ctx.textAlign = "center";

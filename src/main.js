@@ -1097,20 +1097,32 @@ function syncShadeControls() {
   $("#hillshade-strength").hidden = dither || !settings3d.hillShade;
   $("#light-row").hidden = !(dither || settings3d.hillShade);
 }
-const patternGroup = $('[data-setting3d="ditherPattern"]');
-function syncPattern() {
-  for (const b of patternGroup.querySelectorAll("[data-value]")) {
-    b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.ditherPattern));
-  }
-}
-patternGroup.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-value]");
-  if (!b) return;
-  settings3d.ditherPattern = b.dataset.value;
-  syncPattern();
-  view3d?.setOptions({ ditherPattern: settings3d.ditherPattern });
+const DITHER_PATTERNS = [
+  { value: "bayer2", label: "Bayer 2×2" },
+  { value: "bayer4", label: "Bayer 4×4" },
+  { value: "ordered", label: "Bayer 8×8" },
+  { value: "floyd-steinberg", label: "Floyd–Steinberg" },
+  { value: "atkinson", label: "Atkinson" },
+  { value: "jarvis", label: "Jarvis–Judice–Ninke" },
+  { value: "stucki", label: "Stucki" },
+  { value: "sierra", label: "Sierra" },
+  { value: "burkes", label: "Burkes" },
+  { value: "halftone", label: "Halftone" },
+  { value: "lines", label: "Lines" },
+  { value: "crosshatch", label: "Hatch" },
+  { value: "noise", label: "Grain" },
+];
+const patternSelect = createSelect($("#pattern-select"), {
+  label: "ditherPattern-label",
+  value: settings3d.ditherPattern,
+  options: DITHER_PATTERNS,
+  onChange: (v) => {
+    settings3d.ditherPattern = v;
+    view3d?.setOptions({ ditherPattern: v });
+    syncResets();
+    saveState();
+  },
 });
-syncPattern();
 // The contour controls: their own section on the map, inside 3D view in 3D.
 function placeContourFields() {
   const fields = $("#contour-fields");
@@ -1843,6 +1855,11 @@ for (const [attr, obj, defs] of [["setting", settings, DEFAULTS], ["setting3d", 
     keyedOption(rowOf(group), obj, defs, group.dataset[attr], (v) => group.querySelector(`[data-value="${v}"]`)?.click());
   }
 }
+keyedOption(rowOf($("#pattern-select")), settings3d, DEFAULTS3D, "ditherPattern", (v) => {
+  settings3d.ditherPattern = v;
+  patternSelect.set(v);
+  view3d?.setOptions({ ditherPattern: v });
+});
 // Contour spacing and bold lines (dropdowns).
 keyedOption(rowOf($("#interval-select")), settings, DEFAULTS, "interval", (v) => {
   settings.interval = v;

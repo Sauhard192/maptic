@@ -195,15 +195,9 @@
             <div class="field">
               <div class="field-label">
                 <span id="ditherPattern-label">Pattern</span>
-                <button type="button" class="info" aria-label="About patterns" data-tip="How shade turns into ink. Grid: an even pixel pattern. Halftone: round dots, like print. Lines: strokes that thicken in shadow. Hatch: layers of crossing strokes, like an engraving. Grain: random speckle."></button>
+                <button type="button" class="info" aria-label="About patterns" data-tip="How shade turns into ink. Bayer: an even ordered grid of dots (2×2 is coarsest). Error diffusion (Floyd–Steinberg, Atkinson, Jarvis, Stucki, Sierra, Burkes): each dot passes its error to its neighbours, for an organic, photographic texture; Atkinson keeps more contrast. Halftone: round print dots. Lines and Hatch: engraving-style strokes. Grain: random speckle."></button>
               </div>
-              <div class="choices choices--tight" role="group" aria-labelledby="ditherPattern-label" data-setting3d="ditherPattern">
-                <button class="choice-option" data-value="ordered">Grid</button>
-                <button class="choice-option" data-value="halftone">Halftone</button>
-                <button class="choice-option" data-value="lines">Lines</button>
-                <button class="choice-option" data-value="crosshatch">Hatch</button>
-                <button class="choice-option" data-value="noise">Grain</button>
-              </div>
+              <div class="select" id="pattern-select"></div>
             </div>
             <label class="slider-row">
               <span class="field-label">
