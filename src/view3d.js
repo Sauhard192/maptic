@@ -886,8 +886,9 @@ export function createView3D(container) {
     turnFrame = requestAnimationFrame(stepTurn);
   }
 
-  // Glides the camera to look at a scene point, keeping tilt and turn and
-  // zooming in (twice as close each time, at least 4×). Pins use it.
+  // Glides the camera right up to a scene point, keeping tilt and turn:
+  // it ends a short way from the point (about 1/12 of the area), and a
+  // repeat goes twice as close. Pins use it.
   let flyFrame = 0;
   function flyTo(x, y, z) {
     cancelAnimationFrame(flyFrame);
@@ -895,7 +896,9 @@ export function createView3D(container) {
     const from = controls.target.clone();
     const to = new THREE.Vector3(x, y, z);
     const start = getCamera();
-    const endZoom = THREE.MathUtils.clamp(Math.max(start.zoom * 2, 4), ZOOM_MIN, ZOOM_MAX);
+    const near = frameK / ((SIZE / 12) * Math.tan(rad(camera.fov / 2))); // zoom at SIZE/12 away
+    const already = start.zoom >= near * 0.9 && from.distanceTo(to) < SIZE / 50;
+    const endZoom = THREE.MathUtils.clamp(already ? start.zoom * 2 : near, ZOOM_MIN, ZOOM_MAX);
     const t0 = performance.now();
     const DURATION = 700;
     const ease = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
