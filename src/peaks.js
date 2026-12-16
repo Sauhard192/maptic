@@ -5,7 +5,7 @@
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const PAGE_SIZE = 40; // Nominatim's maximum per request
-const MAX_PAGES = 3;
+const MAX_PAGES = 8; // up to 320 peaks; pages are a second apart (Nominatim policy)
 const PAGE_GAP_MS = 1100; // Nominatim asks for at most one request per second
 
 // OSM "ele" is usually metres ("8848.86"), sometimes "8848 m" or feet ("29029 ft").

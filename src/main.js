@@ -544,8 +544,10 @@ function peakBounds(list) {
 function visiblePeaks() {
   const list = peakList();
   const [lo, hi] = peakBounds(list);
-  const min = settings.peakMin ?? lo;
-  const max = settings.peakMax ?? hi;
+  // A height range belongs to the area it was set in: elsewhere, all peaks.
+  const own = settings.peakRangeFor === (ui.area ? areaKey(ui.area) : null);
+  const min = own ? settings.peakMin ?? lo : lo;
+  const max = own ? settings.peakMax ?? hi : hi;
   return { list, lo, hi, min, max, shown: list.filter((p) => p.ele >= min && p.ele <= max) };
 }
 
@@ -639,6 +641,7 @@ for (const input of [$("#peak-min"), $("#peak-max")]) {
     const max = Number(maxInput.value);
     settings.peakMin = min <= lo ? null : min;
     settings.peakMax = max >= hi ? null : max;
+    settings.peakRangeFor = ui.area ? areaKey(ui.area) : null;
     applyPeaks();
   });
 }
@@ -1981,13 +1984,17 @@ addOption(rowOf($("#bg-swatches")), "background", {
 // Peak height range.
 function resetPeakRange() {
   settings.peakMin = settings.peakMax = null;
+  settings.peakRangeFor = null;
   $("#peak-min").value = $("#peak-min").min;
   $("#peak-max").value = $("#peak-max").max;
   $("#peak-min").dispatchEvent(new Event("input", { bubbles: true }));
   syncDualRange();
 }
 addOption(rowOf($("#peak-range")), "height range", {
-  isDefault: () => settings.peakMin == null && settings.peakMax == null,
+  isDefault: () => {
+    const own = settings.peakRangeFor === (ui.area ? areaKey(ui.area) : null);
+    return !own || (settings.peakMin == null && settings.peakMax == null);
+  },
   reset: resetPeakRange,
 });
 
@@ -2326,6 +2333,7 @@ function applyDoc(state) {
     if ("customInterval" in s) settings.customInterval = s.customInterval;
     settings.peakMin = s.peakMin ?? null;
     settings.peakMax = s.peakMax ?? null;
+    settings.peakRangeFor = s.peakRangeFor ?? null;
     for (const [style, saved] of [[settings, s], [settings3d, s3]]) {
       if ("color" in saved) style.color = saved.color;
       if ("byHeight" in saved) style.byHeight = saved.byHeight;
