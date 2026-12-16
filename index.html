@@ -59,6 +59,14 @@
             <button type="button" class="ui-button ui-button--secondary icon-button" id="north-btn" aria-label="North up" data-tip="North up">
               <svg class="ui-icon compass" viewBox="0 0 16 16" aria-hidden="true"><g class="compass-needle"><path class="compass-north" d="M8 2.25 10.25 8h-4.5z" /><path d="M5.75 8h4.5L8 13.75z" /></g></svg>
             </button>
+            <button type="button" class="ui-button ui-button--secondary icon-button" id="frame-btn" aria-label="Export frame" aria-expanded="false" aria-controls="frame-panel" data-tip="Export frame">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5v3h-3M11.5 1.5v3h3M4.5 14.5v-3h-3M11.5 14.5v-3h3" /><rect x="5.5" y="5.5" width="5" height="5" rx=".5" /></svg>
+            </button>
+            <div class="frame-panel" id="frame-panel" role="dialog" aria-label="Export frame" hidden>
+              <p class="camera-panel-title">Export frame</p>
+              <div class="export-frame-grid" id="frame-panel-grid"></div>
+              <p class="helper frame-panel-hint" id="frame-panel-hint"></p>
+            </div>
             <div class="camera-panel" id="camera-panel" role="dialog" aria-label="Camera" hidden>
               <p class="camera-panel-title">Camera</p>
               <div class="camera-orbit">

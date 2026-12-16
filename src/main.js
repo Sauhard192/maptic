@@ -1139,9 +1139,9 @@ const aspectSelect = createSelect($("#aspect-select"), {
   options: ASPECTS,
   onChange: setExportAspect,
 });
-// Export menu: the same choices as small shapes.
-const frameGrid = $("#export-frame-grid");
-for (const o of ASPECTS) {
+// The same choices as small shapes: in the Export menu and in the 3D view's corner.
+const frameGrids = [$("#export-frame-grid"), $("#frame-panel-grid")];
+for (const frameGrid of frameGrids) for (const o of ASPECTS) {
   const [a, b] = o.value === "view" ? [0, 0] : o.value.split(":").map(Number);
   const k = a ? 14 / Math.max(a, b) : 0;
   const btn = document.createElement("button");
@@ -1154,7 +1154,10 @@ for (const o of ASPECTS) {
   frameGrid.append(btn);
 }
 function syncExportFrame() {
-  for (const b of frameGrid.children) b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.exportAspect));
+  for (const grid of frameGrids) {
+    for (const b of grid.children) b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.exportAspect));
+  }
+  $("#frame-btn").classList.toggle("has-frame", settings3d.exportAspect !== "view");
   // The PNG's size, for the menu: 3200 px on the long side of the frame.
   const el = $("#scene3d");
   const w = el?.clientWidth || 4;
@@ -1165,6 +1168,10 @@ function syncExportFrame() {
   const fh = r > w / h ? h : w / r;
   const k = 3200 / Math.max(fw, fh);
   $("#png-size-hint").textContent = `The 3D view, ${Math.round(fw * k)} × ${Math.round(fh * k)} px`;
+  $("#frame-panel-hint").textContent =
+    settings3d.exportAspect === "view"
+      ? "Exports match the view."
+      : `Exports are ${Math.round(fw * k)} × ${Math.round(fh * k)} px. The preview in the corner shows the frame.`;
 }
 syncExportFrame();
 $("#export-btn").addEventListener("click", syncExportFrame); // the view may have been resized
@@ -1277,7 +1284,28 @@ function setCameraPanel(open) {
   unfollowCamera = open && view3d ? view3d.onCameraChange(syncCameraPanel) : null;
   syncCameraPanel();
 }
-cameraBtn.addEventListener("click", () => setCameraPanel(cameraPanel.hidden));
+cameraBtn.addEventListener("click", () => {
+  setFramePanel(false);
+  setCameraPanel(cameraPanel.hidden);
+});
+// Export frame: a corner button opens the frame picker. One popover at a time.
+const frameBtn = $("#frame-btn");
+const framePanel = $("#frame-panel");
+function setFramePanel(open) {
+  framePanel.hidden = !open;
+  frameBtn.setAttribute("aria-expanded", String(open));
+  if (open) syncExportFrame();
+}
+frameBtn.addEventListener("click", () => {
+  setCameraPanel(false);
+  setFramePanel(framePanel.hidden);
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!framePanel.hidden && !e.target.closest("#frame-panel, #frame-btn")) setFramePanel(false);
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !framePanel.hidden) setFramePanel(false);
+});
 for (const [key, input] of Object.entries(camInputs)) {
   input.addEventListener("input", () => {
     const v = Number(input.value);
