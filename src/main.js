@@ -9,6 +9,7 @@ import "./styles.css";
 import { loadElevation, gridToLngLat, sampleGrid, lonToX, latToY, TERRARIUM_URL } from "./elevation.js";
 import { fetchPeaks, findSummits } from "./peaks.js";
 import { smoothGrid, traceContours, countLevels } from "./contours.js";
+import { attachOverlayScrollbar } from "./overlay-scrollbar.js";
 import { exportSvg, exportPng, exportGeoJson, download } from "./export.js";
 import { createSelect, initTooltips, INFO_ICON } from "./ui.js";
 import { recent } from "./recent.js";
@@ -1622,40 +1623,48 @@ syncBoldWidth();
    Real renders of one simple scene (two hills and a saddle) in each line
    style, made with the 3D view itself the first time 3D opens. */
 function renderStyleThumbs(createView3D) {
-  // One smooth hill, few lines, heavier strokes: each style reads at a glance.
-  const W = 96;
-  const H = 72;
+  // A small landscape (main peak with a shoulder, a saddle, a lower hill
+  // and a valley), cropped so the land fills each card.
+  const W = 120;
+  const H = 90;
   const values = new Float32Array(W * H);
+  const hill = (x, y, cx, cy, rx, ry, h) => h * Math.exp(-(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2) / 2);
   let min = Infinity;
   let max = -Infinity;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const v = 100 + 900 * Math.exp(-((x - 48) ** 2 + ((y - 38) * 1.15) ** 2) / (2 * 15 * 15));
+      const v =
+        150 +
+        hill(x, y, 52, 46, 14, 12, 950) + // main peak
+        hill(x, y, 70, 36, 10, 8, 620) + // its shoulder
+        hill(x, y, 90, 56, 12, 11, 780) + // lower hill across a saddle
+        hill(x, y, 26, 30, 14, 11, 480) - // rolling ground
+        hill(x, y, 66, 66, 20, 5, 120) + // a valley
+        40 * Math.sin(x / 5) * Math.cos(y / 6); // texture
       values[y * W + x] = v;
       min = Math.min(min, v);
       max = Math.max(max, v);
     }
   }
   const grid = { W, H, min, max, values };
-  const levels = traceContours(values, W, H, 125).filter((t) => t.level >= 300).map((t) => ({ ...t, index: false }));
+  const levels = traceContours(values, W, H, 80).map((t) => ({ ...t, index: false }));
   const box = Object.assign(document.createElement("div"), { className: "thumb-stage" });
   document.body.append(box);
   const view = createView3D(box);
   const ink = "#2b2f36";
   try {
-    view.setStyle({ color: ink, byHeight: false, width: 1.6, indexWidth: 1.6, colorFor: () => ink });
+    view.setStyle({ color: ink, byHeight: false, width: 1.3, indexWidth: 1.3, colorFor: () => ink });
     view.setOptions({
-      background: "#ffffff", exaggeration: 1.4, hideHidden: true, edgeFade: 0,
-      ridgeCount: 13, ridgeWidth: 1.6, ridgePerspective: false, ridgeAngle: 0,
-      ditherSize: 2.5, ditherLight: 300, ditherContrast: 1.9,
+      background: "#ffffff", exaggeration: 1.5, hideHidden: true, edgeFade: 0,
+      ridgeCount: 22, ridgeWidth: 1.3, ridgePerspective: false, ridgeAngle: 0,
+      ditherSize: 2, ditherLight: 270, ditherContrast: 1.15,
     });
     view.setData({ grid, values, levels, cellMetres: 40 }, { newArea: true });
     view.show();
-    // Contours keep only the upper rings, so they sit closer.
-    const zoom = { contours: 1.45, ridges: 1.05, dither: 1.1 };
+    // Cropped: close in on the peaks so the land runs off every edge.
+    view.setCamera({ tilt: 42, turn: 15, zoom: 1.65 });
     for (const style of ["contours", "ridges", "dither"]) {
       view.setOptions({ lineStyle: style });
-      view.setCamera({ tilt: 32, turn: 0, zoom: zoom[style] });
       const img = document.querySelector(`[data-thumb="${style}"]`);
       if (img) img.src = view.snapshot(2);
     }
@@ -1761,3 +1770,6 @@ for (const type of ["input", "change", "click"]) {
   $("aside.properties").addEventListener(type, () => queueMicrotask(syncResets));
 }
 syncResets();
+
+// Scrolling panels get overlay scrollbars that don't take content width.
+for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverlayScrollbar(el);

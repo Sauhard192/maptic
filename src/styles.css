@@ -1397,3 +1397,29 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .logo { display: inline-flex; align-items: center; gap: var(--space-2); }
 .logo-mark { width: 24px; height: 24px; flex: none; }
 .status[hidden] { display: none; }
+
+/* Overlay scrollbars (overlay-scrollbar.js): no native bar, so content
+   keeps its full width whether or not it scrolls. The rule for every
+   scrolling panel. */
+.has-overlay-scrollbar { scrollbar-width: none; }
+.has-overlay-scrollbar::-webkit-scrollbar { display: none; }
+.overlay-scrollbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-index-raised);
+  height: 0;
+  flex: none;
+}
+.overlay-scrollbar-thumb {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  width: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--scrollbar-thumb);
+  touch-action: none;
+  transition: background var(--duration-hover) var(--ease-standard), width var(--duration-hover) var(--ease-standard);
+}
+.overlay-scrollbar-thumb[hidden] { display: none; }
+.overlay-scrollbar-thumb:hover,
+.overlay-scrollbar-thumb.is-dragging { width: 8px; background: var(--border-emphasis); }
