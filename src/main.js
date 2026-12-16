@@ -109,6 +109,13 @@ map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 const empty = { type: "FeatureCollection", features: [] };
 
 map.on("load", () => {
+  queueMicrotask(() => {
+    if (pendingArea) {
+      const area = pendingArea;
+      pendingArea = null;
+      setArea(area);
+    }
+  });
   map.addSource("contours", { type: "geojson", data: empty });
   map.addSource("area", { type: "geojson", data: empty });
   map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": "#2f7bff", "fill-opacity": 0.06 } });
@@ -242,6 +249,7 @@ function setArea(area, { regenerate = true } = {}) {
     if (!marker._map) marker.addTo(map);
   }
   $("#clear-area").hidden = !area;
+  saveState();
   if (regenerate) generate();
 }
 
@@ -1008,8 +1016,9 @@ function sync3D() {
     ui.result
       ? { grid: ui.result.grid, values: ui.smoothed, levels: ui.result.levels, cellMetres: cellSizeMetres(ui.result.grid) }
       : null,
-    { newArea },
+    { newArea, camera: newArea ? savedCamera : null },
   );
+  if (newArea) savedCamera = null;
   push3DPeaks();
 }
 
@@ -1027,6 +1036,7 @@ async function ensureView3D() {
     view3d.setOptions(settings3d);
     push3DStyle();
     view3d.onCameraChange(syncCompass);
+    view3d.onCameraChange(() => saveState());
     sync3D();
     push3DPeaks();
     return view3d;
@@ -1674,14 +1684,16 @@ function renderStyleThumbs(createView3D) {
   }
 }
 
-/* ---------- Reset buttons ----------
-   Every option gets a circular-arrow button beside its name, shown while
-   it differs from its default. Resetting goes through the control's own
-   handlers, so everything that follows a change (rebuilds, 3D) still runs. */
+/* ---------- Options: reset, save, restore ----------
+   Every option is registered once with how to read it, set it and its
+   default. Its reset button (shown while it differs from the default) sets
+   the default; on load a saved value is set the same way; Reset all resets
+   them all. Setting goes through the control's own handlers, so everything
+   that follows a change (labels, rebuilds, 3D) still runs. */
 const RESET_ICON = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 8a5.25 5.25 0 1 0 1.6-3.8M2.75 2.25v3h3" /></svg>';
-const resets = [];
+const options = []; // { btn, isDefault, reset, key?, obj?, set? }
 const same = (a, b) => String(a) === String(b);
-function addReset(row, name, isDefault, reset) {
+function addOption(row, name, { isDefault, reset, key, obj, set }) {
   if (!row) return;
   const label = row.querySelector(".field-label") ?? row;
   const after = label.querySelector(".info") ?? label.firstElementChild;
@@ -1699,76 +1711,164 @@ function addReset(row, name, isDefault, reset) {
     syncResets();
   });
   after.after(btn);
-  resets.push({ btn, isDefault });
+  options.push({ btn, isDefault, reset, key, obj, set });
 }
 function syncResets() {
-  for (const r of resets) r.btn.hidden = r.isDefault();
+  for (const o of options) o.btn.hidden = o.isDefault();
 }
 const rowOf = (el) => el.closest(".field, .slider-row, .switch-label");
 const nameOf = (row) => {
   const el = row?.querySelector(".field-label > span:first-child") ?? row?.querySelector(":scope > span:first-child");
   return (el?.textContent ?? "option").trim().toLowerCase();
 };
+// An option stored as obj[key], with a setter that runs its control's handlers.
+function keyedOption(row, obj, defs, key, set) {
+  addOption(row, nameOf(row), { key, obj, set, isDefault: () => same(obj[key], defs[key]), reset: () => set(defs[key]) });
+}
 
 // Sliders and switches.
 for (const [attr, obj, defs] of [["setting", settings, DEFAULTS], ["setting3d", settings3d, DEFAULTS3D]]) {
   for (const input of document.querySelectorAll(`input[data-${attr}]`)) {
-    const key = input.dataset[attr];
-    const row = rowOf(input);
-    addReset(row, nameOf(row), () => same(obj[key], defs[key]), () => {
-      if (input.type === "checkbox") input.checked = defs[key];
-      else input.value = defs[key];
+    keyedOption(rowOf(input), obj, defs, input.dataset[attr], (v) => {
+      if (input.type === "checkbox") input.checked = v;
+      else input.value = v;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
   }
   // Button groups and cards.
   for (const group of document.querySelectorAll(`[data-${attr}]:not(input)`)) {
-    const key = group.dataset[attr];
-    const row = rowOf(group);
-    addReset(row, nameOf(row), () => same(obj[key], defs[key]), () => {
-      group.querySelector(`[data-value="${defs[key]}"]`)?.click();
-    });
+    keyedOption(rowOf(group), obj, defs, group.dataset[attr], (v) => group.querySelector(`[data-value="${v}"]`)?.click());
   }
 }
 // Contour spacing and bold lines (dropdowns).
-addReset(rowOf($("#interval-select")), "contour spacing", () => same(settings.interval, DEFAULTS.interval), () => {
-  settings.interval = DEFAULTS.interval;
-  $("#custom-interval").hidden = true;
-  intervalSelect.set(DEFAULTS.interval);
+keyedOption(rowOf($("#interval-select")), settings, DEFAULTS, "interval", (v) => {
+  settings.interval = v;
+  $("#custom-interval").hidden = v !== "custom";
+  intervalSelect.set(v);
   rebuild();
 });
-addReset(rowOf($("#index-select")), "bold lines", () => same(settings.indexEvery, DEFAULTS.indexEvery), () => {
-  settings.indexEvery = DEFAULTS.indexEvery;
-  indexSelect.set(DEFAULTS.indexEvery);
+keyedOption(rowOf($("#index-select")), settings, DEFAULTS, "indexEvery", (v) => {
+  settings.indexEvery = v;
+  indexSelect.set(v);
   syncBoldWidth();
   rebuild();
 });
-// Line colour: the default of the view it belongs to.
-addReset(rowOf($("#swatches")), "line colour", () => {
-  const style = activeLineStyle();
-  const def = app.dataset.view === "3d" ? DEFAULTS3D : DEFAULTS;
-  return style.byHeight === def.byHeight && style.color.toLowerCase() === def.color.toLowerCase();
-}, () => {
-  const style = activeLineStyle();
-  const def = app.dataset.view === "3d" ? DEFAULTS3D : DEFAULTS;
+// Line colour: each view has its own, with its own default.
+function setLineColour(style, def) {
   style.byHeight = def.byHeight;
   style.color = def.color;
   applyContourStyle();
+}
+addOption(rowOf($("#swatches")), "line colour", {
+  isDefault: () => {
+    const style = activeLineStyle();
+    const def = app.dataset.view === "3d" ? DEFAULTS3D : DEFAULTS;
+    return style.byHeight === def.byHeight && style.color.toLowerCase() === def.color.toLowerCase();
+  },
+  reset: () => setLineColour(activeLineStyle(), app.dataset.view === "3d" ? DEFAULTS3D : DEFAULTS),
 });
 // 3D background.
-addReset(rowOf($("#bg-swatches")), "background", () => same(settings3d.background.toLowerCase(), DEFAULTS3D.background), () => setBackground(DEFAULTS3D.background));
+addOption(rowOf($("#bg-swatches")), "background", {
+  isDefault: () => same(settings3d.background.toLowerCase(), DEFAULTS3D.background),
+  reset: () => setBackground(DEFAULTS3D.background),
+});
 // Peak height range.
-addReset(rowOf($("#peak-range")), "height range", () => settings.peakMin == null && settings.peakMax == null, () => {
+function resetPeakRange() {
+  settings.peakMin = settings.peakMax = null;
   $("#peak-min").value = $("#peak-min").min;
   $("#peak-max").value = $("#peak-max").max;
   $("#peak-min").dispatchEvent(new Event("input", { bubbles: true }));
   syncDualRange();
+}
+addOption(rowOf($("#peak-range")), "height range", {
+  isDefault: () => settings.peakMin == null && settings.peakMax == null,
+  reset: resetPeakRange,
 });
+
+// Reset all: every option and the 3D camera; the area stays.
+$("#reset-all").addEventListener("click", () => {
+  for (const o of options) if (!o.isDefault()) o.reset();
+  setLineColour(settings, DEFAULTS);
+  setLineColour(settings3d, DEFAULTS3D);
+  settings.customInterval = DEFAULTS.customInterval;
+  view3d?.resetView();
+  syncResets();
+  saveState();
+  setStatus("Settings reset");
+});
+
 // Any change in the panel may change which resets show.
 for (const type of ["input", "change", "click"]) {
   $("aside.properties").addEventListener(type, () => queueMicrotask(syncResets));
 }
+
+/* Saved state: settings, area, map position, tab and 3D camera are kept in
+   this browser, so a reload (or an app update) carries on where you were. */
+const STATE_KEY = "maptic:state";
+let saveTimer = 0;
+let restoring = false;
+function saveState() {
+  if (restoring) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const c = map.getCenter();
+    const state = {
+      settings,
+      settings3d,
+      area: ui.area ?? pendingArea,
+      view: app.dataset.view,
+      map: { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() },
+      camera: view3d?.hasData() ? view3d.getCamera() : savedCamera,
+    };
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {}
+  }, 300);
+}
+let savedCamera = null; // camera to apply once the 3D view frames the restored area
+let pendingArea = null; // restored area, waiting for the map to load
+for (const type of ["input", "change", "click"]) {
+  document.addEventListener(type, () => queueMicrotask(saveState));
+}
+map.on("moveend", saveState);
+
+function restoreState() {
+  let state;
+  try { state = JSON.parse(localStorage.getItem(STATE_KEY) || "null"); } catch {}
+  if (!state) return;
+  restoring = true;
+  try {
+    const s = state.settings ?? {};
+    const s3 = state.settings3d ?? {};
+    // Values with no control of their own.
+    if ("customInterval" in s) settings.customInterval = s.customInterval;
+    settings.peakMin = s.peakMin ?? null;
+    settings.peakMax = s.peakMax ?? null;
+    for (const [style, saved] of [[settings, s], [settings3d, s3]]) {
+      if ("color" in saved) style.color = saved.color;
+      if ("byHeight" in saved) style.byHeight = saved.byHeight;
+    }
+    // Every option with a control, through its own handlers.
+    for (const o of options) {
+      if (!o.key) continue;
+      const saved = (o.obj === settings ? s : s3)[o.key];
+      if (saved !== undefined && !same(saved, o.obj[o.key])) o.set(saved);
+    }
+    if (s3.background) setBackground(s3.background);
+    applyContourStyle();
+    if (state.map?.center) map.jumpTo(state.map);
+    savedCamera = state.camera ?? null;
+    if (state.view && state.view !== app.dataset.view) setView(state.view);
+    // The area is drawn once the map's sources exist (see map "load").
+    if (state.area) {
+      if (map.getSource("area")) setArea(state.area);
+      else pendingArea = state.area;
+    }
+  } finally {
+    restoring = false;
+    syncResets();
+  }
+}
+restoreState();
 syncResets();
 
 // Scrolling panels get overlay scrollbars that don't take content width.

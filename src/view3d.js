@@ -290,7 +290,8 @@ export function createView3D(container) {
       if (d >= 1) return true;
       if (d <= 0) return false;
       const duty = d * d * (3 - 2 * d); // smooth: long dashes inside, short near the edge
-      return (along / period + seed) % 1 < duty;
+      const t = (along / period + seed) % 1;
+      return (t < 0 ? t + 1 : t) < duty; // wrap: "along" can be negative (ridgelines)
     };
     keep.piece = period / 8; // longest piece a segment is cut into
     return keep;
@@ -575,6 +576,17 @@ export function createView3D(container) {
 
   // Frames the area. A new area keeps your camera (tilt, turn, zoom, field
   // of view); Reset view (keepAngle false) goes back to the corner view.
+  let pendingCamera = null;
+  // Frame a new area; a camera passed with its data (e.g. restored) wins.
+  function frameNew() {
+    reframe = false;
+    resetView({ keepAngle: framed });
+    framed = true;
+    if (pendingCamera) {
+      setCamera(pendingCamera);
+      pendingCamera = null;
+    }
+  }
   function resetView({ keepAngle = false } = {}) {
     const kept = keepAngle ? getCamera() : null;
     resize(); // the view may have just been revealed; frame for its real shape
@@ -905,14 +917,16 @@ export function createView3D(container) {
     /**
      * data: { grid, values, levels, cellMetres } or null.
      * newArea: frame the camera on it; otherwise the current view is kept.
+     * camera: a camera ({ tilt, turn, zoom, fov, roll }) to use once framed.
      */
-    setData(next, { newArea = false } = {}) {
+    setData(next, { newArea = false, camera = null } = {}) {
       data = next;
       dirty = true;
       if (newArea && next) reframe = true;
+      if (camera) pendingCamera = camera;
       if (visible) {
         build();
-        if (reframe) { reframe = false; resetView({ keepAngle: framed }); framed = true; }
+        if (reframe) frameNew();
       }
     },
     setStyle(next) {
@@ -948,7 +962,7 @@ export function createView3D(container) {
       visible = true;
       resize();
       if (dirty) build();
-      if (reframe && data) { reframe = false; resetView({ keepAngle: framed }); framed = true; }
+      if (reframe && data) frameNew();
       cancelAnimationFrame(frame);
       loop();
     },

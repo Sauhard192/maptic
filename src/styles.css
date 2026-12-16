@@ -1423,3 +1423,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .overlay-scrollbar-thumb[hidden] { display: none; }
 .overlay-scrollbar-thumb:hover,
 .overlay-scrollbar-thumb.is-dragging { width: 8px; background: var(--border-emphasis); }
+
+/* Reset all, at the end of the settings panel (as in Kinet). */
+.reset-all { padding: var(--space-2-50) var(--space-4) var(--space-6); }
+.reset-all .ui-button { width: 100%; justify-content: center; }
