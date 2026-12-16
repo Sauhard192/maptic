@@ -192,21 +192,26 @@
           </div>
           <div class="contour-slot" id="contour-slot"></div>
           <div class="stack" id="dither-options" hidden>
+            <div class="field">
+              <div class="field-label">
+                <span id="ditherPattern-label">Pattern</span>
+                <button type="button" class="info" aria-label="About patterns" data-tip="How shade turns into ink. Grid: an even pixel pattern. Halftone: round dots, like print. Lines: strokes that thicken in shadow. Hatch: layers of crossing strokes, like an engraving. Grain: random speckle."></button>
+              </div>
+              <div class="choices choices--tight" role="group" aria-labelledby="ditherPattern-label" data-setting3d="ditherPattern">
+                <button class="choice-option" data-value="ordered">Grid</button>
+                <button class="choice-option" data-value="halftone">Halftone</button>
+                <button class="choice-option" data-value="lines">Lines</button>
+                <button class="choice-option" data-value="crosshatch">Hatch</button>
+                <button class="choice-option" data-value="noise">Grain</button>
+              </div>
+            </div>
             <label class="slider-row">
               <span class="field-label">
-                <span>Dot size</span>
-                <button type="button" class="info" aria-label="About dot size" data-tip="The size of one dither dot, in screen pixels. Larger dots read as a coarser, more graphic print."></button>
+                <span>Pattern size</span>
+                <button type="button" class="info" aria-label="About pattern size" data-tip="How large the pattern is on screen. Larger reads as a coarser, more graphic print."></button>
                 <span class="field-value" id="ditherSize-value">2 px</span>
               </span>
               <input class="control-slider" type="range" min="1" max="8" step="1" value="2" data-setting3d="ditherSize" />
-            </label>
-            <label class="slider-row">
-              <span class="field-label">
-                <span>Light direction</span>
-                <button type="button" class="info" aria-label="About light direction" data-tip="The compass direction the sun shines from, in degrees: 0° is north, 90° east. Slopes facing it stay light; slopes facing away fill with dots."></button>
-                <span class="field-value" id="ditherLight-value">315°</span>
-              </span>
-              <input class="control-slider" type="range" min="0" max="345" step="15" value="315" data-setting3d="ditherLight" />
             </label>
             <label class="slider-row">
               <span class="field-label"><span>Contrast</span><span class="field-value" id="ditherContrast-value">1×</span></span>
@@ -232,6 +237,27 @@
             <label class="slider-row">
               <span class="field-label"><span>Direction</span><span class="field-value" id="ridgeAngle-value">45°</span></span>
               <input class="control-slider" type="range" min="0" max="175" step="5" value="45" data-setting3d="ridgeAngle" />
+            </label>
+          </div>
+          <label class="switch-label hillshade-only">
+            <span class="field-label">
+              <span>Hill shading</span>
+              <button type="button" class="info" aria-label="About hill shading" data-tip="Shades the land as if lit by the sun: slopes facing away darken, slopes facing it brighten. In SVG exports only the lines are kept; export PNG to keep the shading."></button>
+            </span>
+            <input type="checkbox" data-setting3d="hillShade" />
+          </label>
+          <label class="slider-row hillshade-only" id="hillshade-strength" hidden>
+            <span class="field-label"><span>Strength</span><span class="field-value" id="hillShadeStrength-value">60%</span></span>
+            <input class="control-slider" type="range" min="0.1" max="1" step="0.05" value="0.6" data-setting3d="hillShadeStrength" />
+          </label>
+          <div id="light-row" hidden>
+            <label class="slider-row">
+              <span class="field-label">
+                <span>Light direction</span>
+                <button type="button" class="info" aria-label="About light direction" data-tip="The compass direction the sun shines from, in degrees: 0° is north, 90° east. Slopes facing it stay light; slopes facing away fall into shade."></button>
+                <span class="field-value" id="ditherLight-value">315°</span>
+              </span>
+              <input class="control-slider" type="range" min="0" max="345" step="15" value="315" data-setting3d="ditherLight" />
             </label>
           </div>
           <label class="switch-label">

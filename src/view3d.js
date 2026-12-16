@@ -75,13 +75,47 @@ export function createView3D(container) {
     uPushPx: { value: 1 },
     uPxScale: { value: 0.01 }, // scene units per px, per unit of distance
   };
+  // Hill shading: the surface, in the background colour, is darkened on
+  // slopes facing away from the sun and lightened on slopes facing it.
+  // Flat ground keeps the background colour. Normals come from screen-space
+  // derivatives, so they follow the height exaggeration.
+  const shade = {
+    uShade: { value: 0 },
+    uShadeLight: { value: new THREE.Vector3(-0.5, 0.7, -0.5).normalize() },
+    uShadeExtent: { value: new THREE.Vector2(1, 1) },
+    uShadeFade: { value: 0 },
+  };
+  surfaceMat.extensions = { derivatives: true };
   surfaceMat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, push);
+    Object.assign(shader.uniforms, push, shade);
+    shader.fragmentShader =
+      "uniform float uShade;\nuniform vec3 uShadeLight;\nuniform vec2 uShadeExtent;\nuniform float uShadeFade;\nvarying vec3 vShadeWorld;\nvarying vec2 vShadeLocal;\n" +
+      shader.fragmentShader.replace(
+        "#include <dithering_fragment>",
+        `#include <dithering_fragment>
+        if ( uShade > 0.0 ) {
+          vec3 n = normalize( cross( dFdx( vShadeWorld ), dFdy( vShadeWorld ) ) );
+          if ( n.y < 0.0 ) n = -n;
+          float lit = max( dot( n, uShadeLight ), 0.0 );
+          float flatLit = uShadeLight.y; // how lit flat ground is
+          float dark = clamp( ( flatLit - lit ) / flatLit, 0.0, 1.0 );
+          float bright = clamp( ( lit - flatLit ) / ( 1.0 - flatLit ), 0.0, 1.0 );
+          float k = uShade;
+          if ( uShadeFade > 0.0 ) {
+            vec2 d = 1.0 - abs( vShadeLocal ) / uShadeExtent;
+            k *= smoothstep( 0.0, uShadeFade, min( d.x, d.y ) );
+          }
+          gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.0 ), dark * 0.7 * k );
+          gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 1.0 ), bright * 0.45 * k );
+        }`,
+      );
     shader.vertexShader =
-      "uniform float uPushWorld;\nuniform float uPushPx;\nuniform float uPxScale;\n" +
+      "uniform float uPushWorld;\nuniform float uPushPx;\nuniform float uPxScale;\nvarying vec3 vShadeWorld;\nvarying vec2 vShadeLocal;\n" +
       shader.vertexShader.replace(
         "#include <project_vertex>",
-        `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
+        `vShadeWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+        vShadeLocal = transformed.xz;
+        vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
         float pushBy = uPushWorld + uPushPx * ( -mvPosition.z ) * uPxScale;
         mvPosition.xyz += normalize( mvPosition.xyz ) * pushBy;
         gl_Position = projectionMatrix * mvPosition;`,
@@ -117,6 +151,7 @@ export function createView3D(container) {
      Bayer) dot pattern: ink where the land is dark, background where lit.
      Normals come from screen-space derivatives, so they follow the height
      exaggeration; edge fade lightens the land toward its edges. */
+  const DITHER_PATTERNS = ["ordered", "halftone", "lines", "crosshatch", "noise"];
   const ditherMat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     extensions: { derivatives: true },
@@ -127,6 +162,7 @@ export function createView3D(container) {
       uCell: { value: 2 },
       uExtent: { value: new THREE.Vector2(1, 1) },
       uFade: { value: 0 },
+      uPattern: { value: 0 },
     },
     vertexShader: `
       attribute vec3 color;
@@ -147,12 +183,41 @@ export function createView3D(container) {
       uniform float uCell;
       uniform vec2 uExtent;
       uniform float uFade;
+      uniform int uPattern;
       varying vec3 vInk;
       varying vec3 vWorld;
       varying vec2 vLocal;
       float bayer2( vec2 a ) { a = floor( a ); return fract( a.x / 2.0 + a.y * a.y * 0.75 ); }
       float bayer4( vec2 a ) { return bayer2( 0.5 * a ) * 0.25 + bayer2( a ); }
       float bayer8( vec2 a ) { return bayer4( 0.5 * a ) * 0.25 + bayer2( a ); }
+      float hash( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p + 45.32 ); return fract( p.x * p.y ); }
+      // A screen grid turned 45°, in cells of the given size.
+      vec2 turned( vec2 frag, float size ) { return mat2( 0.7071, -0.7071, 0.7071, 0.7071 ) * frag / size; }
+      // True where ink goes, for darkness "ink" (0 lit … 1 dark).
+      bool inked( float ink ) {
+        vec2 f = gl_FragCoord.xy;
+        if ( uPattern == 1 ) { // halftone: round dots that grow with darkness
+          vec2 c = fract( turned( f, uCell * 3.0 ) ) - 0.5;
+          return length( c ) < sqrt( ink / 3.14159 );
+        }
+        if ( uPattern == 2 ) { // lines: parallel strokes that thicken
+          float y = fract( turned( f, uCell * 3.0 ).y ) - 0.5;
+          return abs( y ) < ink * 0.5;
+        }
+        if ( uPattern == 3 ) { // crosshatch: a layer of strokes per tone
+          float p = uCell * 3.0;
+          vec2 a = turned( f, p );
+          bool l1 = abs( fract( a.y ) - 0.5 ) < 0.14;
+          bool l2 = abs( fract( a.x ) - 0.5 ) < 0.14;
+          bool l3 = abs( fract( f.y / p ) - 0.5 ) < 0.14;
+          bool l4 = abs( fract( f.x / p + 0.5 ) - 0.5 ) < 0.14;
+          return ( ink > 0.2 && l1 ) || ( ink > 0.42 && l2 ) || ( ink > 0.62 && l3 ) || ( ink > 0.82 && l4 );
+        }
+        if ( uPattern == 4 ) { // noise: random threshold, a grainy print
+          return ink > hash( floor( f / uCell ) );
+        }
+        return ink > 1.0 - ( bayer8( f / uCell ) + 0.5 / 64.0 ); // ordered (Bayer)
+      }
       void main() {
         vec3 n = normalize( cross( dFdx( vWorld ), dFdy( vWorld ) ) );
         if ( n.y < 0.0 ) n = -n;
@@ -163,8 +228,7 @@ export function createView3D(container) {
           float edge = min( d.x, d.y );
           lit = mix( 1.0, lit, smoothstep( 0.0, uFade, edge ) );
         }
-        float t = bayer8( gl_FragCoord.xy / uCell ) + 0.5 / 64.0;
-        gl_FragColor = vec4( lit > t ? uBg : vInk, 1.0 );
+        gl_FragColor = vec4( inked( 1.0 - lit ) ? vInk : uBg, 1.0 );
       }`,
   });
 
@@ -212,16 +276,28 @@ export function createView3D(container) {
     terrain.add(ditherMesh);
   }
 
+  // Sun: from the given compass direction, 40° above the horizon.
+  function sunVector(target) {
+    const az = THREE.MathUtils.degToRad(opts.ditherLight);
+    const el = THREE.MathUtils.degToRad(40);
+    return target.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
+  }
+  function applyShade() {
+    shade.uShade.value = opts.lineStyle === "dither" || !opts.hillShade ? 0 : opts.hillShadeStrength;
+    sunVector(shade.uShadeLight.value);
+    shade.uShadeFade.value = opts.edgeFade;
+    shade.uShadeExtent.value.set(extent?.x || 1, extent?.z || 1);
+    // Shading needs the land drawn, even when lines behind hills show.
+    if (surface) surface.visible = opts.hideHidden || shade.uShade.value > 0;
+  }
   function applyDither() {
     const u = ditherMat.uniforms;
+    u.uPattern.value = DITHER_PATTERNS.indexOf(opts.ditherPattern);
     u.uBg.value.set(opts.background);
     u.uContrast.value = opts.ditherContrast;
     u.uFade.value = opts.edgeFade;
     u.uExtent.value.set(extent?.x || 1, extent?.z || 1);
-    // Sun: from the given compass direction, 40° above the horizon.
-    const az = THREE.MathUtils.degToRad(opts.ditherLight);
-    const el = THREE.MathUtils.degToRad(40);
-    u.uLight.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
+    sunVector(u.uLight.value);
   } // the built segments ({ pos, col, mat }), kept for SVG export
   let indexLines = null;
   let maxY = 0;
@@ -249,6 +325,9 @@ export function createView3D(container) {
     ditherSize: 2, // px per dither cell
     ditherLight: 315, // sun direction, degrees clockwise from north
     ditherContrast: 1,
+    ditherPattern: "ordered",
+    hillShade: false,
+    hillShadeStrength: 0.6,
     ridgeCount: 90, // ridgelines across the area
     ridgeAngle: 45, // their direction, in degrees from east
     ridgeWidth: 1.5, // px at the middle of the view
@@ -410,6 +489,7 @@ export function createView3D(container) {
     surface = new THREE.Mesh(geo, surfaceMat);
     surface.visible = opts.hideHidden;
     terrain.add(surface);
+    applyShade();
   }
 
   function build() {
@@ -501,9 +581,9 @@ export function createView3D(container) {
     surfaceMat.color.set(opts.background);
     applyRidgeWidth();
     terrain.scale.y = opts.exaggeration;
-    if (surface) surface.visible = opts.hideHidden;
     controls.autoRotate = opts.spin;
     applyDither();
+    applyShade();
   }
 
   /* ---------- Camera ----------
@@ -1048,12 +1128,12 @@ export function createView3D(container) {
       cameraListeners.add(fn);
       return () => cameraListeners.delete(fn);
     },
-    /** list: [{ gx, gy, ele, name }], highest first is not required. */
     /** list: [{ gx, gy, label, url }] */
     setPins(list) {
       pins = list.map((p) => ({ ...p }));
       buildPinEls();
     },
+    /** list: [{ gx, gy, ele, name }], highest first is not required. */
     setPeaks(list, text) {
       peakText = { ...peakText, ...text };
       peaks = [...list].sort((a, b) => b.ele - a.ele).map((p) => ({ ...p }));

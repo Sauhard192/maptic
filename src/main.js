@@ -1008,6 +1008,9 @@ const settings3d = {
   ditherSize: 2,
   ditherLight: 315,
   ditherContrast: 1,
+  ditherPattern: "ordered",
+  hillShade: false,
+  hillShadeStrength: 0.6,
 };
 
 const DEFAULTS3D = structuredClone(settings3d);
@@ -1082,9 +1085,32 @@ function syncLineStyle() {
   }
   $("#ridge-options").hidden = settings3d.lineStyle !== "ridges";
   $("#dither-options").hidden = settings3d.lineStyle !== "dither";
+  syncShadeControls();
   app.dataset.lineStyle = settings3d.lineStyle;
   $("#contour-slot").dataset.lineStyle = settings3d.lineStyle;
 }
+// Hill shading is for line styles (dither is shading already); the light
+// direction serves whichever is on.
+function syncShadeControls() {
+  const dither = settings3d.lineStyle === "dither";
+  for (const el of document.querySelectorAll(".hillshade-only")) el.hidden = dither;
+  $("#hillshade-strength").hidden = dither || !settings3d.hillShade;
+  $("#light-row").hidden = !(dither || settings3d.hillShade);
+}
+const patternGroup = $('[data-setting3d="ditherPattern"]');
+function syncPattern() {
+  for (const b of patternGroup.querySelectorAll("[data-value]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.ditherPattern));
+  }
+}
+patternGroup.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-value]");
+  if (!b) return;
+  settings3d.ditherPattern = b.dataset.value;
+  syncPattern();
+  view3d?.setOptions({ ditherPattern: settings3d.ditherPattern });
+});
+syncPattern();
 // The contour controls: their own section on the map, inside 3D view in 3D.
 function placeContourFields() {
   const fields = $("#contour-fields");
@@ -1122,6 +1148,11 @@ for (const input of document.querySelectorAll("input[data-setting3d]")) {
       setSlider(input);
       const v = settings3d[key];
       $(`#${key}-value`).textContent = key === "ditherSize" ? `${v} px` : key === "ditherLight" ? `${v}°` : `${v}×`;
+    }
+    if (key === "hillShade") syncShadeControls();
+    if (key === "hillShadeStrength") {
+      setSlider(input);
+      $("#hillShadeStrength-value").textContent = `${Math.round(settings3d.hillShadeStrength * 100)}%`;
     }
     if (key === "ridgeCount" || key === "ridgeAngle") {
       setSlider(input);
@@ -1410,7 +1441,7 @@ exportMenu.addEventListener("click", async (e) => {
         onProgress: (p) => setStatus(`Drawing the 3D view as vectors… ${Math.round(p * 100)}%`, "busy"),
       });
       download(new Blob([svg], { type: "image/svg+xml" }), `${name}-3d.svg`);
-      setStatus("SVG ready");
+      setStatus(settings3d.hillShade ? "SVG ready: lines only, export PNG to keep hill shading" : "SVG ready");
     }
     return;
   }

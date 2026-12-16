@@ -1523,3 +1523,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .pin-editor-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .pin-editor-coords { color: var(--text-secondary); font-variant-numeric: tabular-nums; font-size: 11px; }
 .pin-remove-text { height: 24px; padding: 0 var(--space-2); color: #c9302c; }
+
+/* Five short choices in one row */
+.choices--tight .choice-option { padding-inline: 4px; min-width: 0; }
+.switch-label[hidden], .slider-row[hidden], #light-row[hidden] { display: none; }
