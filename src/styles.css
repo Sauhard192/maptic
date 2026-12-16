@@ -1586,3 +1586,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 
 /* Popovers on the map and 3D view open above the side panel. */
 .stage-tools, .scene3d-tools { z-index: var(--z-index-raised); } /* above the panel, below the loading screen */
+
+/* Camera panel: zoom and field of view are typed as well as dragged. */
+.cam-value { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.cam-value .camera-num { width: 56px; height: 24px; text-align: right; }

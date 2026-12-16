@@ -22,18 +22,26 @@ export function createView3D(container) {
   container.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 20000);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 40000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.maxPolarAngle = Math.PI * 0.495; // never look from below
-  controls.minDistance = 5;
-  controls.maxDistance = 6000;
+  controls.minDistance = 1; // close enough for 50× zoom
+  controls.maxDistance = 15000; // far enough for 0.05× zoom
   controls.autoRotateSpeed = 0.6;
   // Finer than the defaults, for precise framing with the mouse.
   controls.rotateSpeed = 0.6;
   controls.zoomSpeed = 0.6;
   controls.panSpeed = 0.7;
+  // Hold Alt (Option) for fine control: drag, scroll and arrows move a quarter as much.
+  const SPEEDS = { rotateSpeed: 0.6, zoomSpeed: 0.6, panSpeed: 0.7 };
+  const fineControls = (e) => {
+    for (const [k, v] of Object.entries(SPEEDS)) controls[k] = e.altKey ? v / 4 : v;
+  };
+  for (const type of ["pointerdown", "pointermove", "wheel"]) {
+    renderer.domElement.addEventListener(type, fineControls, { capture: true, passive: true });
+  }
 
   // Heights are built at 1×; exaggeration scales this group, so the slider is instant.
   const terrain = new THREE.Group();
@@ -812,6 +820,8 @@ export function createView3D(container) {
      Turn: degrees around the area, 0 = looking north from the south.
      Zoom: how large the area looks, 1 = framed by Reset view; it holds
      while the field of view changes (a dolly zoom). */
+  const ZOOM_MIN = 0.05;
+  const ZOOM_MAX = 50;
   const MIN_TILT = 1;
   const MAX_TILT = 89;
   const deg = THREE.MathUtils.radToDeg;
@@ -851,7 +861,7 @@ export function createView3D(container) {
       camera.updateProjectionMatrix();
     }
     const t = THREE.MathUtils.clamp(tilt ?? now.tilt, MIN_TILT, MAX_TILT);
-    const z = THREE.MathUtils.clamp(zoom ?? now.zoom, 0.1, 20);
+    const z = THREE.MathUtils.clamp(zoom ?? now.zoom, ZOOM_MIN, ZOOM_MAX);
     sph.set(frameK / (z * Math.tan(rad(camera.fov / 2))), rad(90 - t), rad(turn ?? now.turn));
     camera.position.copy(controls.target).add(offset.setFromSpherical(sph));
     updateControls();
@@ -915,24 +925,28 @@ export function createView3D(container) {
     setCamera({ tilt, turn, zoom: 1, roll: 0 });
   }
 
-  // Keyboard: arrows turn and tilt (Shift for bigger steps), + and − zoom.
+  // Keyboard: arrows turn and tilt (Shift for bigger steps, Alt for fine), + and − zoom.
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute("aria-label", "3D view. Arrow keys turn and tilt, plus and minus zoom.");
   renderer.domElement.addEventListener("keydown", (e) => {
-    const step = e.shiftKey ? 10 : 2;
+    const step = e.shiftKey ? 10 : e.altKey ? 0.25 : 2;
+    const zk = e.shiftKey ? 1.25 : e.altKey ? 1.01 : 1.06;
     const c = getCamera();
     const moves = {
       ArrowLeft: { turn: c.turn - step },
       ArrowRight: { turn: c.turn + step },
       ArrowUp: { tilt: c.tilt + step },
       ArrowDown: { tilt: c.tilt - step },
-      "+": { zoom: c.zoom * (e.shiftKey ? 1.25 : 1.06) },
-      "=": { zoom: c.zoom * 1.06 },
-      "-": { zoom: c.zoom / (e.shiftKey ? 1.25 : 1.06) },
+      "+": { zoom: c.zoom * zk },
+      "=": { zoom: c.zoom * zk },
+      "-": { zoom: c.zoom / zk },
+      "_": { zoom: c.zoom / zk },
     };
-    if (!moves[e.key]) return;
+    // Alt changes e.key on a Mac (Alt+= types ≠), so fall back to the key's position.
+    const key = moves[e.key] ? e.key : { Equal: "=", Minus: "-", NumpadAdd: "+", NumpadSubtract: "-" }[e.code];
+    if (!moves[key]) return;
     e.preventDefault();
-    setCamera(moves[e.key]);
+    setCamera(moves[key]);
   });
 
   function resize() {

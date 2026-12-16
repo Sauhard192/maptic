@@ -71,9 +71,9 @@
               <p class="camera-panel-title">Camera</p>
               <div class="camera-orbit">
                 <div class="camera-axes">
-                  <label><span>X</span><input class="camera-num" type="number" step="1" min="-89" max="-1" data-axis="x" aria-label="Tilt (X)" data-tip="Tilt: 0 looks straight down, −89 looks along the ground" /></label>
-                  <label><span>Y</span><input class="camera-num" type="number" step="1" min="-180" max="180" data-axis="y" aria-label="Turn (Y)" data-tip="Turn: 0 looks north" /></label>
-                  <label><span>Z</span><input class="camera-num" type="number" step="1" min="-180" max="180" data-axis="z" aria-label="Roll (Z)" data-tip="Roll: tilts the picture sideways" /></label>
+                  <label><span>X</span><input class="camera-num" type="number" step="0.1" min="-89" max="-1" data-axis="x" aria-label="Tilt (X)" data-tip="Tilt: 0 looks straight down, −89 looks along the ground" /></label>
+                  <label><span>Y</span><input class="camera-num" type="number" step="0.1" min="-180" max="180" data-axis="y" aria-label="Turn (Y)" data-tip="Turn: 0 looks north" /></label>
+                  <label><span>Z</span><input class="camera-num" type="number" step="0.1" min="-180" max="180" data-axis="z" aria-label="Roll (Z)" data-tip="Roll: tilts the picture sideways" /></label>
                 </div>
                 <svg class="orbit-dial" id="orbit-dial" viewBox="0 0 100 100" role="img" aria-label="Orbit: drag the ring to turn, the globe to tilt">
                   <circle class="orbit-ring" cx="50" cy="50" r="44" />
@@ -94,16 +94,16 @@
                 <button class="choice-option" data-view-preset="top">Top</button>
               </div>
             <label class="slider-row">
-              <span class="field-label"><span>Zoom</span><span class="field-value" id="cam-zoom-value"></span></span>
-              <input class="control-slider" type="range" min="-2" max="2" step="0.01" value="0" data-camera="zoom" />
+              <span class="field-label"><span>Zoom</span><span class="cam-value"><input class="camera-num" id="cam-zoom-num" type="number" min="0.05" max="50" step="0.01" aria-label="Zoom (times)" />×</span></span>
+              <input class="control-slider" type="range" min="-4.32" max="5.64" step="0.001" value="0" data-camera="zoom" aria-label="Zoom" />
             </label>
             <label class="slider-row">
               <span class="field-label">
                 <span>Field of view</span>
                 <button type="button" class="info" aria-label="About field of view" data-tip="A narrow field of view flattens the land like a long lens; a wide one exaggerates depth. The area keeps its size on screen as you change it."></button>
-                <span class="field-value" id="cam-fov-value"></span>
+                <span class="cam-value"><input class="camera-num" id="cam-fov-num" type="number" min="10" max="75" step="0.5" aria-label="Field of view (degrees)" />°</span>
               </span>
-              <input class="control-slider" type="range" min="10" max="75" step="1" value="30" data-camera="fov" />
+              <input class="control-slider" type="range" min="10" max="75" step="0.1" value="30" data-camera="fov" aria-label="Field of view" />
             </label>
               <label class="switch-label"><span>Spin</span><input type="checkbox" data-setting3d="spin" /></label>
               <p class="helper camera-hint">Drag to turn, right-drag to move, scroll to zoom. With the view focused, arrow keys turn and tilt.</p>

@@ -1270,15 +1270,17 @@ let unfollowCamera = null;
 function syncCameraPanel() {
   if (!view3d || cameraPanel.hidden) return;
   const c = view3d.getCamera();
-  // Zoom slider is logarithmic: −2…2 is 0.25×…4×.
-  const values = { zoom: Math.log2(c.zoom), fov: Math.round(c.fov) };
+  // Zoom slider is logarithmic: −4.32…5.64 is 0.05×…50×.
+  const values = { zoom: Math.log2(c.zoom), fov: c.fov };
   for (const [key, input] of Object.entries(camInputs)) {
     if (document.activeElement !== input) input.value = values[key];
     setSlider(input);
   }
   syncOrbit(c);
-  $("#cam-zoom-value").textContent = `${c.zoom.toFixed(2)}×`;
-  $("#cam-fov-value").textContent = `${values.fov}°`;
+  const zn = $("#cam-zoom-num");
+  const fn = $("#cam-fov-num");
+  if (document.activeElement !== zn) zn.value = String(+c.zoom.toFixed(c.zoom < 1 ? 3 : 2));
+  if (document.activeElement !== fn) fn.value = String(+c.fov.toFixed(1));
 }
 function setCameraPanel(open) {
   cameraPanel.hidden = !open;
@@ -1316,11 +1318,21 @@ for (const [key, input] of Object.entries(camInputs)) {
     syncCameraPanel();
   });
 }
+// Typed zoom and field of view, for exact values.
+for (const [input, key] of [[$("#cam-zoom-num"), "zoom"], [$("#cam-fov-num"), "fov"]]) {
+  input.addEventListener("input", () => {
+    const v = Number(input.value);
+    if (input.value === "" || !Number.isFinite(v) || v <= 0) return;
+    view3d?.setCamera({ [key]: v });
+  });
+  input.addEventListener("change", () => syncCameraPanel());
+}
 // Orbit: X = tilt from straight down (−89…−1), Y = turn (−180…180, 0 = north), Z = roll.
 const axisInputs = Object.fromEntries([...cameraPanel.querySelectorAll("[data-axis]")].map((el) => [el.dataset.axis, el]));
-const signedTurn = (t) => ((Math.round(t) + 540) % 360) - 180;
+const tenth = (v) => Math.round(v * 10) / 10;
+const signedTurn = (t) => tenth((((t + 540) % 360) + 360) % 360 - 180);
 function syncOrbit(c) {
-  const axes = { x: Math.round(c.tilt - 90), y: signedTurn(c.turn), z: Math.round(c.roll) };
+  const axes = { x: tenth(c.tilt - 90), y: signedTurn(c.turn), z: tenth(c.roll) };
   for (const [k, input] of Object.entries(axisInputs)) {
     if (document.activeElement !== input) input.value = axes[k];
   }
