@@ -1611,10 +1611,12 @@ function renderStyleThumbs(createView3D) {
   const view = createView3D(box);
   try {
     view.setStyle({ color: "#30343c", byHeight: false, width: 1, indexWidth: 1, colorFor: () => "#30343c" });
-    view.setOptions({ background: "#f0f2f5", exaggeration: 1.6, hideHidden: true, ridgeCount: 34, ridgeWidth: 1, ridgePerspective: false, ridgeAngle: 0 });
+    view.setOptions({ background: "#f0f2f5", exaggeration: 1.6, hideHidden: true, ridgeCount: 34, ridgeWidth: 1, ridgePerspective: false, ridgeAngle: 0, edgeFade: 0.7 });
     view.setData({ grid, values, levels, cellMetres: 40 }, { newArea: true });
     view.show();
-    view.setCamera({ tilt: 34, turn: 340, zoom: 1.7 }); // fill the card
+    // The whole scene inside the card with a margin; its edges dissolve
+    // (edge fade) so nothing looks cut off by the card.
+    view.setCamera({ tilt: 30, turn: 340, zoom: 1.1 });
     for (const style of ["contours", "ridges"]) {
       view.setOptions({ lineStyle: style });
       const img = document.querySelector(`[data-thumb="${style}"]`);
