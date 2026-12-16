@@ -205,6 +205,12 @@ export function createView3D(container) {
     // Line widths are in CSS pixels of the view.
     lineMat.resolution.set(w, h);
     indexMat.resolution.set(w, h);
+    // Setting the size clears the canvas; draw now rather than next frame,
+    // so it never shows blank while the panel is being resized.
+    if (visible) {
+      renderer.render(scene, camera);
+      placePeaks();
+    }
   }
   new ResizeObserver(resize).observe(container);
 

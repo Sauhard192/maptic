@@ -965,7 +965,6 @@ body.is-resizing :is(#map, .scene3d) { pointer-events: none; }
   color: var(--text-secondary);
 }
 .stage-empty[hidden] { display: none; }
-.stage-empty > .ui-icon { width: 32px; height: 32px; margin-bottom: var(--space-2); }
 .stage-empty p { margin: 0; max-width: 300px; line-height: var(--line-height-body); }
 .stage-empty-title { color: var(--text-primary); font-weight: var(--font-weight-semibold); font-size: var(--font-size-16); }
 .stage-empty .ui-button { margin-top: var(--space-3); }
@@ -1007,3 +1006,148 @@ body.is-resizing :is(#map, .scene3d) { pointer-events: none; }
   text-shadow: 0 0 2px var(--peak-halo), 0 0 2px var(--peak-halo), 0 0 3px var(--peak-halo);
 }
 .peak3d-label b { font-size: 11px; font-weight: var(--font-weight-semibold); }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Empty-state art (Kinet's EmptyIcon): three little map cards fan out, then
+   the state's icon pops in on a round badge. Sized in em, so the compact
+   version scales as one piece. */
+.empty-art {
+  position: relative;
+  display: block;
+  width: 8.5em;
+  height: 5.25em;
+  margin: 0 auto var(--space-3);
+  font-size: var(--font-size-16);
+}
+.empty-art--compact { font-size: var(--font-size-12); margin-bottom: var(--space-2); }
+.empty-card {
+  --fan-x: 0em;
+  --fan-turn: 0deg;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3em;
+  height: 3.75em;
+  border-radius: var(--radius-control);
+  background: var(--surface-panel);
+  box-shadow: 0 0 0 var(--border-width-default) var(--alpha-shadow), var(--shadow-control);
+  transform: translate(-50%, -50%) translateX(var(--fan-x)) rotate(var(--fan-turn));
+  animation: empty-fan var(--duration-settle) var(--ease-settle) both;
+}
+/* A tiny map (contour rings) and a caption line. */
+.empty-card::before,
+.empty-card::after {
+  content: "";
+  position: absolute;
+  left: 0.3em;
+}
+.empty-card::before {
+  top: 0.3em;
+  right: 0.3em;
+  height: 2.3em;
+  border-radius: var(--radius-small);
+  background:
+    repeating-radial-gradient(ellipse 120% 100% at 62% 58%, transparent 0 0.24em, var(--border-hover) 0.24em 0.3em),
+    var(--surface-hover);
+}
+.empty-card:nth-child(1)::before { background-position: -0.4em 0.2em; }
+.empty-card:nth-child(3)::before { background-position: 0.5em -0.3em; }
+.empty-card::after {
+  bottom: 0.45em;
+  width: 1.4em;
+  height: 0.25em;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+}
+.empty-card:nth-child(1) { --fan-x: -1.5em; --fan-turn: -16deg; }
+.empty-card:nth-child(2) { z-index: 1; transform: translate(-50%, -56%); animation: none; }
+.empty-card:nth-child(3) { --fan-x: 1.5em; --fan-turn: 16deg; }
+@keyframes empty-fan {
+  from { transform: translate(-50%, -50%); }
+}
+.empty-badge {
+  position: absolute;
+  z-index: 2;
+  right: 1.1em;
+  bottom: -0.15em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2em;
+  height: 2em;
+  border: 0.1875em solid var(--surface-panel);
+  border-radius: var(--radius-round);
+  background: var(--brand-100);
+  color: var(--brand-500);
+  box-shadow: var(--shadow-control);
+  animation: empty-pop var(--duration-settle) var(--ease-settle) var(--delay-enter-step) both;
+}
+.empty-badge .ui-icon { width: var(--icon-size-empty); height: var(--icon-size-empty); }
+@keyframes empty-pop {
+  from { transform: scale(0); }
+}
+/* While the loading screen covers the page, hold the fan-out so it plays where it can be seen. */
+body:has(.loading-screen) :is(.empty-card, .empty-badge) { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .empty-card, .empty-badge { animation: none; }
+}
+/* Search with no matches */
+.menu-empty--art { padding: var(--space-4) var(--space-3) var(--space-3); text-align: center; }
+
+/* Loading screen (Kinet's): the logo above a bar. Opening has no measurable
+   steps, so the fill eases toward 90% by itself; when done
+   (.loading-screen--done) the ::after layer fills to the end, then the screen
+   fades. Timings match MIN_VISIBLE_MS and FINISH_MS in main.js. */
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-index-toast) + 10);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  background: var(--surface-workspace);
+  transition: opacity 0.25s ease-out 0.3s;
+}
+.loading-screen__logo {
+  font-size: var(--text-display-size);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-display);
+  color: var(--text-primary);
+}
+.loading-screen__track {
+  position: relative;
+  width: min(200px, 60vw);
+  height: var(--space-1);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--border-default);
+}
+.loading-screen__fill,
+.loading-screen__track::after {
+  position: absolute;
+  inset: 0;
+  background: var(--action-primary);
+  transform-origin: left center;
+}
+.loading-screen__fill { animation: loading-fill 2.4s cubic-bezier(0.25, 0.6, 0.3, 1) both; }
+.loading-screen__track::after { content: ""; transform: scaleX(0); }
+.loading-screen--done .loading-screen__track::after { animation: loading-finish 0.3s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.loading-screen--done { opacity: 0; pointer-events: none; }
+@keyframes loading-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(0.9); }
+}
+@keyframes loading-finish {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}

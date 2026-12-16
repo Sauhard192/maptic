@@ -1,4 +1,8 @@
 import * as maplibregl from "maplibre-gl";
+// MapLibre finds its worker next to its own file, which a bundled build
+// moves; ship the worker as an asset and point MapLibre at it.
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
 import { loadElevation, gridToLngLat, sampleGrid, lonToX, latToY, TERRARIUM_URL } from "./elevation.js";
@@ -1029,7 +1033,9 @@ function setSplit(pct, save = true) {
   splitHandle.setAttribute("aria-orientation", phoneQuery.matches ? "horizontal" : "vertical");
   if (save) localStorage.setItem(SPLIT_KEY, String(value));
   cancelAnimationFrame(resizeFrame);
-  resizeFrame = requestAnimationFrame(() => map.resize()); // the 3D view follows by itself
+  // Resize and draw in the same frame: a resize clears the map's canvas, and
+  // drawing a frame later shows it blank for a moment (flicker).
+  resizeFrame = requestAnimationFrame(() => map.resize().redraw()); // the 3D view follows by itself
 }
 let wantedSplit = Number(localStorage.getItem(SPLIT_KEY)) || 50;
 setSplit(wantedSplit, false);
@@ -1222,7 +1228,7 @@ async function runSearch(q) {
             const place = { name, detail: rest.slice(0, 3).join(", "), bounds: { west: w, south: s, east: e, north: n } };
             return menuItem(place.name, place.detail, () => { recent.addPlace(place); flyToPlace(place); }, PIN_ICON);
           })
-        : [Object.assign(document.createElement("div"), { className: "menu-empty", textContent: "No places found" })]),
+        : [noPlacesFound()]),
     );
     searchResults.hidden = false;
   } catch (err) {
@@ -1295,3 +1301,38 @@ searchInput.addEventListener("keydown", (e) => {
   items.forEach((el, j) => el.classList.toggle("is-active", j === next));
   items[next].scrollIntoView({ block: "nearest" });
 });
+
+/* ---------- Empty art and loading screen ---------- */
+function noPlacesFound() {
+  const el = document.createElement("div");
+  el.className = "menu-empty menu-empty--art";
+  el.innerHTML = `<span class="empty-art empty-art--compact" aria-hidden="true">
+      <i class="empty-card"></i><i class="empty-card"></i><i class="empty-card"></i>
+      <span class="empty-badge"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25" /><path d="m10.25 10.25 3.25 3.25" /></svg></span>
+    </span>No places found`;
+  return el;
+}
+
+// Shortest time the bar fills on its own, so a fast load still shows it moving.
+const MIN_VISIBLE_MS = 650;
+// Bar fills to the end (0.3s), then the screen fades (0.25s after it).
+const FINISH_MS = 550;
+const MAX_WAIT_MS = 8000; // never hold the app back for slow tiles
+{
+  const screen = document.getElementById("loading-screen");
+  const shownAt = performance.now();
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    const wait = Math.max(0, MIN_VISIBLE_MS - (performance.now() - shownAt));
+    setTimeout(() => {
+      screen.classList.add("loading-screen--done");
+      screen.setAttribute("aria-busy", "false");
+      setTimeout(() => screen.remove(), FINISH_MS);
+    }, wait);
+  };
+  // Ready once the fonts are in and the map has drawn its first full view.
+  Promise.all([document.fonts.ready, new Promise((r) => (map.loaded() ? r() : map.once("idle", r)))]).then(finish);
+  setTimeout(finish, MAX_WAIT_MS);
+}
