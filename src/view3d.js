@@ -3,6 +3,7 @@
 // behind the terrain, like a hidden-line drawing.
 
 import * as THREE from "three";
+import { PIN_SIZE as PIN } from "./pins.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -232,6 +233,11 @@ export function createView3D(container) {
   const peakLayer = document.createElement("div");
   peakLayer.className = "peaks3d";
   container.append(peakLayer);
+  // User pins, drawn over the peaks.
+  const pinLayer = document.createElement("div");
+  pinLayer.className = "pins3d";
+  container.append(pinLayer);
+  let pins = [];
   let peaks = []; // [{ gx, gy, ele, name, el, label, w, h }]
   let peakText = { names: true, heights: true };
   const opts = {
@@ -490,6 +496,8 @@ export function createView3D(container) {
     const { ink, halo } = peakInk();
     peakLayer.style.setProperty("--peak-ink", ink);
     peakLayer.style.setProperty("--peak-halo", halo);
+    pinLayer.style.setProperty("--peak-ink", ink);
+    pinLayer.style.setProperty("--peak-halo", halo);
     surfaceMat.color.set(opts.background);
     applyRidgeWidth();
     terrain.scale.y = opts.exaggeration;
@@ -659,6 +667,37 @@ export function createView3D(container) {
 
   // Where each peak lands on screen this frame, and whether it's in sight.
   const v = new THREE.Vector3();
+  // Pins stand on the land, at the point they mark.
+  function projectPins(w, h) {
+    const out = [];
+    if (!toScene) return out;
+    const { X, Z } = toScene;
+    for (const p of pins) {
+      const x = X(p.gx);
+      const z = Z(p.gy);
+      const ground = heightAt(x, z);
+      if (ground == null) continue;
+      const s = projectGround(x, ground + 0.05, z, w, h);
+      if (s) out.push({ p, ...s });
+    }
+    return out;
+  }
+
+  // Screen point of a scene point, or null if a hill hides it or it's off screen.
+  function projectGround(x, y, z, w, h) {
+    const cam = camera.position;
+    if (opts.hideHidden) {
+      for (let i = 1; i < 48; i++) {
+        const t = 0.03 + (i / 48) * 0.94;
+        const g = heightAt(cam.x + (x - cam.x) * t, cam.z + (z - cam.z) * t);
+        if (g != null && cam.y + (y - cam.y) * t < g - 0.05) return null;
+      }
+    }
+    v.set(x, y, z).project(camera);
+    if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) return null;
+    return { sx: ((v.x + 1) / 2) * w, sy: ((1 - v.y) / 2) * h };
+  }
+
   function projectPeaks(w, h) {
     const out = [];
     if (!toScene) return out;
@@ -709,6 +748,30 @@ export function createView3D(container) {
       o.p.el.hidden = false;
       o.p.el.style.transform = `translate(${o.sx.toFixed(1)}px, ${o.sy.toFixed(1)}px)`;
       o.p.label.hidden = !o.showLabel;
+    }
+    for (const p of pins) p.el.hidden = true;
+    for (const o of projectPins(w, h)) {
+      o.p.el.hidden = false;
+      o.p.el.style.transform = `translate(${o.sx.toFixed(1)}px, ${o.sy.toFixed(1)}px)`;
+    }
+  }
+
+  function buildPinEls() {
+    pinLayer.replaceChildren();
+    const { ink, halo } = peakInk();
+    pinLayer.style.setProperty("--peak-ink", ink);
+    pinLayer.style.setProperty("--peak-halo", halo);
+    for (const p of pins) {
+      const el = document.createElement("div");
+      el.className = "pin3d";
+      const img = Object.assign(document.createElement("img"), { alt: "", src: p.url });
+      const label = Object.assign(document.createElement("div"), { className: "pin3d-label", textContent: p.label });
+      label.hidden = !p.label;
+      el.append(label, img);
+      pinLayer.append(el);
+      p.el = el;
+      p.img = new Image();
+      p.img.src = p.url;
     }
   }
 
@@ -894,6 +957,16 @@ export function createView3D(container) {
       }
       parts.push(`</g>`);
     }
+    const pinsShown = projectPins(w, h);
+    if (pinsShown.length) {
+      const { ink, halo } = peakInk();
+      parts.push(`<g font-family="Inter, Helvetica, Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="600" fill="${ink}">`);
+      for (const o of pinsShown) {
+        parts.push(`<image href="${esc(o.p.url)}" x="${(o.sx - PIN / 2).toFixed(1)}" y="${(o.sy - PIN).toFixed(1)}" width="${PIN}" height="${PIN}"/>`);
+        if (o.p.label) parts.push(`<text x="${o.sx.toFixed(1)}" y="${(o.sy - PIN - 4).toFixed(1)}" stroke="${halo}" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${esc(o.p.label)}</text>`);
+      }
+      parts.push(`</g>`);
+    }
     parts.push(`</svg>`);
     return parts.join("\n");
   }
@@ -976,6 +1049,11 @@ export function createView3D(container) {
       return () => cameraListeners.delete(fn);
     },
     /** list: [{ gx, gy, ele, name }], highest first is not required. */
+    /** list: [{ gx, gy, label, url }] */
+    setPins(list) {
+      pins = list.map((p) => ({ ...p }));
+      buildPinEls();
+    },
     setPeaks(list, text) {
       peakText = { ...peakText, ...text };
       peaks = [...list].sort((a, b) => b.ele - a.ele).map((p) => ({ ...p }));
@@ -1061,6 +1139,18 @@ export function createView3D(container) {
           ctx.fillText(line.text, o.sx, y);
           y += 12;
         }
+      }
+      // Pins: icon on the point, label above it.
+      for (const o of projectPins(w, h)) {
+        await o.p.img.decode().catch(() => {});
+        ctx.drawImage(o.p.img, o.sx - PIN / 2, o.sy - PIN, PIN, PIN);
+        if (!o.p.label) continue;
+        ctx.font = "600 11px Inter, sans-serif";
+        ctx.fillStyle = ink;
+        ctx.strokeStyle = halo;
+        ctx.lineWidth = 3;
+        ctx.strokeText(o.p.label, o.sx, o.sy - PIN - 4);
+        ctx.fillText(o.p.label, o.sx, o.sy - PIN - 4);
       }
       return new Promise((r) => out.toBlob(r, "image/png"));
     },

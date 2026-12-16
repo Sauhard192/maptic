@@ -13,6 +13,7 @@ import { attachOverlayScrollbar } from "./overlay-scrollbar.js";
 import { exportSvg, exportPng, exportGeoJson, download } from "./export.js";
 import { createSelect, initTooltips, INFO_ICON } from "./ui.js";
 import { recent } from "./recent.js";
+import { ICONS, PIN_COLOURS, iconUrl, readIconFile, parseCoordinates } from "./pins.js";
 
 const MAX_LEVELS = 1500;
 const DENSE_LEVELS = 250;
@@ -296,6 +297,9 @@ map.on("touchend", endDraw);
 
 function setTool(tool) {
   ui.tool = tool;
+  stage.classList.toggle("is-pinning", tool === "pin");
+  $("#pin-btn").setAttribute("aria-pressed", String(tool === "pin"));
+  $("#pin-add").classList.toggle("is-active", tool === "pin");
   const selecting = tool === "select";
   stage.classList.toggle("is-selecting", selecting);
   $("#stage-hint").hidden = !selecting;
@@ -307,7 +311,7 @@ window.addEventListener("keydown", (e) => {
   if (e.target.closest?.("input")) return;
   if (e.key === "Escape") {
     closeMenus();
-    if (ui.tool === "select") setTool("pan");
+    if (ui.tool === "select" || ui.tool === "pin") setTool("pan");
   }
 });
 
@@ -562,6 +566,7 @@ function push3DPeaks() {
     names: settings.peakNames,
     heights: settings.peakHeights,
   });
+  view3d?.setPins(pinsOnGrid());
 }
 
 function applyPeaks() {
@@ -1383,6 +1388,7 @@ exportMenu.addEventListener("click", async (e) => {
     peaks,
     peakNames: settings.peakNames,
     peakHeights: settings.peakHeights,
+    pins: pinsOnGrid(),
   };
   const name = exportName();
   if (app.dataset.view === "3d") {
@@ -1526,6 +1532,27 @@ function setPlacePin(place) {
   placePin.place = { name: place.name, bounds: b, lat, lon };
 }
 
+// Pasted coordinates or a map link: go there, or drop a pin there.
+const fmtCoord = ({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+function showCoordinates(c) {
+  searchAbort?.abort();
+  const name = fmtCoord(c);
+  const d = 0.01; // about 1 km around the point
+  const place = { name, detail: "Coordinates", bounds: { west: c.lon - d, east: c.lon + d, south: c.lat - d, north: c.lat + d }, lat: c.lat, lon: c.lon };
+  searchResults.replaceChildren(
+    menuItem(name, "Go to these coordinates", () => flyToPlace(place), PIN_ICON),
+    menuItem("Add a pin here", name, () => {
+      searchResults.hidden = true;
+      searchInput.value = "";
+      setPlacePin(null);
+      if (!map.getContainer().offsetWidth) setView("map");
+      addPin({ lat: c.lat, lng: c.lon });
+      map.easeTo({ center: [c.lon, c.lat], zoom: Math.max(map.getZoom(), 12), duration: 900 });
+    }, PIN_ICON),
+  );
+  searchResults.hidden = false;
+}
+
 function flyToPlace(place) {
   searchResults.hidden = true;
   searchInput.value = place.name;
@@ -1571,6 +1598,8 @@ searchInput.addEventListener("input", () => {
   clearTimeout(searchTimer);
   const q = searchInput.value.trim();
   if (!q) { setPlacePin(null); saveState(); showRecent(); return; }
+  const coords = parseCoordinates(q);
+  if (coords) { showCoordinates(coords); return; }
   if (q.length < 3) { searchResults.hidden = true; return; }
   // Nominatim asks for at most one request per second.
   searchTimer = setTimeout(() => runSearch(q), 600);
@@ -1835,6 +1864,160 @@ for (const type of ["input", "change", "click"]) {
 const STATE_KEY = "maptic:state";
 let saveTimer = 0;
 let restoring = false;
+/* ---------- Pins ----------
+   Places you mark. Each: { id, lat, lon, label, icon, colour }, where icon
+   is a preset key or an uploaded image (data URL). Shown on the map as
+   draggable markers, in 3D and in every export. */
+let pins = [];
+let customIcons = []; // uploaded icons, offered again in every pin's picker
+let pinStyle = { icon: "pin", colour: PIN_COLOURS[0] }; // for the next new pin
+let openPin = null; // id of the pin whose picker is open
+const pinMarkers = new Map();
+const pinList = $("#pin-list");
+
+function pinsOnGrid() {
+  const grid = ui.result?.grid;
+  if (!grid) return [];
+  return pins.map((p) => ({
+    label: p.label,
+    url: iconUrl(p.icon, p.colour),
+    gx: lonToX(p.lon) * grid.scale - grid.px0 - 0.5,
+    gy: latToY(p.lat) * grid.scale - grid.py0 - 0.5,
+  }));
+}
+
+function pinsChanged() {
+  syncPinMarkers();
+  renderPinList();
+  push3DPeaks();
+  saveState();
+}
+
+function syncPinMarkers() {
+  for (const [id, m] of pinMarkers) {
+    if (!pins.some((p) => p.id === id)) { m.remove(); pinMarkers.delete(id); }
+  }
+  for (const p of pins) {
+    let m = pinMarkers.get(p.id);
+    if (!m) {
+      const el = document.createElement("div");
+      el.className = "user-pin";
+      el.innerHTML = `<img alt="" draggable="false" /><span></span>`;
+      m = new maplibregl.Marker({ element: el, anchor: "bottom", draggable: true }).setLngLat([p.lon, p.lat]).addTo(map);
+      m.on("dragend", () => {
+        const pin = pins.find((q) => q.id === p.id);
+        if (!pin) return;
+        ({ lng: pin.lon, lat: pin.lat } = m.getLngLat());
+        push3DPeaks();
+        saveState();
+      });
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openPin = p.id;
+        renderPinList();
+        pinList.querySelector(`[data-pin="${p.id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+      pinMarkers.set(p.id, m);
+    }
+    m.setLngLat([p.lon, p.lat]);
+    m.getElement().querySelector("img").src = iconUrl(p.icon, p.colour);
+    m.getElement().querySelector("span").textContent = p.label;
+    m.getElement().querySelector("span").hidden = !p.label;
+  }
+}
+
+function addPin(lngLat, label) {
+  const id = Math.random().toString(36).slice(2, 9);
+  pins.push({ id, lat: lngLat.lat, lon: lngLat.lng, label: label ?? `Pin ${pins.length + 1}`, ...pinStyle });
+  openPin = id;
+  pinsChanged();
+  const input = pinList.querySelector(`[data-pin="${id}"] .pin-label`);
+  input?.focus();
+  input?.select();
+}
+
+const iconButton = (url, label, pressed) =>
+  `<button type="button" class="pin-icon-choice" aria-label="${label}" aria-pressed="${pressed}"><img alt="" src="${url}" /></button>`;
+
+function renderPinList() {
+  pinList.replaceChildren();
+  $("#pin-help").hidden = pins.length > 0 && ui.tool !== "pin";
+  for (const p of pins) {
+    const li = document.createElement("li");
+    li.className = "pin-row";
+    li.dataset.pin = p.id;
+    const open = openPin === p.id;
+    li.innerHTML = `
+      <div class="pin-row-main">
+        <button type="button" class="pin-icon-btn" aria-label="Change icon" aria-expanded="${open}"><img alt="" src="${iconUrl(p.icon, p.colour)}" /></button>
+        <input class="pin-label" type="text" spellcheck="false" aria-label="Pin label" placeholder="No label" />
+        <button type="button" class="pin-go" aria-label="Show on map" data-tip="Show on map"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.5" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" /></svg></button>
+        <button type="button" class="pin-remove" aria-label="Remove pin" data-tip="Remove pin"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg></button>
+      </div>
+      ${open ? `<div class="pin-picker">
+        <div class="pin-icons">${Object.entries(ICONS).map(([k, v]) => iconButton(iconUrl(k, p.colour), v.name, p.icon === k).replace("<button", `<button data-icon="${k}"`)).join("")}${customIcons.map((u, i) => iconButton(u, "Your icon", p.icon === u).replace("<button", `<button data-custom="${i}"`)).join("")}<button type="button" class="pin-upload" aria-label="Upload an icon" data-tip="Upload your own icon (PNG, JPG or SVG)"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V3M4.5 6.5 8 3l3.5 3.5M3 13.5h10" /></svg></button></div>
+        <div class="pin-colours" ${p.icon.startsWith("data:") ? "hidden" : ""}>${PIN_COLOURS.map((c) => `<button type="button" class="pin-colour" data-colour="${c}" style="--swatch:${c}" aria-label="Colour ${c}" aria-pressed="${p.colour === c}"></button>`).join("")}</div>
+      </div>` : ""}`;
+    li.querySelector(".pin-label").value = p.label;
+    pinList.append(li);
+  }
+}
+
+function pinFromEvent(e) {
+  const id = e.target.closest("[data-pin]")?.dataset.pin;
+  return pins.find((p) => p.id === id);
+}
+pinList.addEventListener("input", (e) => {
+  const p = pinFromEvent(e);
+  if (!p || !e.target.matches(".pin-label")) return;
+  p.label = e.target.value;
+  syncPinMarkers();
+  push3DPeaks();
+});
+pinList.addEventListener("click", (e) => {
+  const p = pinFromEvent(e);
+  if (!p) return;
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.matches(".pin-icon-btn")) { openPin = openPin === p.id ? null : p.id; renderPinList(); return; }
+  if (t.matches(".pin-remove")) { pins = pins.filter((q) => q !== p); if (openPin === p.id) openPin = null; pinsChanged(); return; }
+  if (t.matches(".pin-go")) { map.easeTo({ center: [p.lon, p.lat], duration: 700 }); return; }
+  if (t.matches(".pin-upload")) { $("#pin-upload").dataset.for = p.id; $("#pin-upload").click(); return; }
+  if (t.dataset.icon) p.icon = t.dataset.icon;
+  else if (t.dataset.custom) p.icon = customIcons[+t.dataset.custom];
+  else if (t.dataset.colour) p.colour = t.dataset.colour;
+  else return;
+  pinStyle = { icon: p.icon, colour: p.colour };
+  pinsChanged();
+});
+$("#pin-upload").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const url = await readIconFile(file);
+    if (!customIcons.includes(url)) customIcons.push(url);
+    const p = pins.find((q) => q.id === e.target.dataset.for);
+    if (p) p.icon = url;
+    pinStyle = { ...pinStyle, icon: url };
+    pinsChanged();
+  } catch {
+    setStatus("That file couldn't be read as an image");
+  }
+});
+const togglePinTool = () => setTool(ui.tool === "pin" ? "pan" : "pin");
+$("#pin-btn").addEventListener("click", togglePinTool);
+$("#pin-add").addEventListener("click", () => {
+  if (app.dataset.view === "3d" && !map.getContainer().offsetWidth) setView("map");
+  togglePinTool();
+  renderPinList();
+});
+map.on("click", (e) => {
+  if (ui.tool !== "pin") return;
+  setTool("pan");
+  addPin(e.lngLat);
+});
+
 function saveState() {
   if (restoring) return;
   clearTimeout(saveTimer);
@@ -1848,6 +2031,9 @@ function saveState() {
       map: { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() },
       camera: view3d?.hasData() ? view3d.getCamera() : savedCamera,
       pin: placePin?.place ?? null,
+      pins,
+      customIcons,
+      pinStyle,
     };
     try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {}
   }, 300);
@@ -1885,6 +2071,11 @@ function restoreState() {
     applyContourStyle();
     if (state.map?.center) map.jumpTo(state.map);
     if (state.pin) { setPlacePin(state.pin); searchInput.value = state.pin.name; }
+    if (Array.isArray(state.pins)) pins = state.pins;
+    if (Array.isArray(state.customIcons)) customIcons = state.customIcons;
+    if (state.pinStyle) pinStyle = state.pinStyle;
+    syncPinMarkers();
+    renderPinList();
     savedCamera = state.camera ?? null;
     if (state.view && state.view !== app.dataset.view) setView(state.view);
     // The area is drawn once the map's sources exist (see map "load").

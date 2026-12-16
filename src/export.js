@@ -1,6 +1,8 @@
 // Export: SVG and PNG draw the contour lines in grid space (already Web
 // Mercator), so the output matches the map preview's proportions.
 
+import { PIN_SIZE } from "./pins.js";
+
 const OUTPUT_WIDTH = 1600;
 
 export function download(blob, name) {
@@ -49,10 +51,21 @@ export function buildSvg(result, style) {
   const peakGroup = peakParts.length
     ? `<g fill="#262a32" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round" font-family="Inter, Arial, sans-serif" font-size="12">${peakParts.join("")}</g>`
     : "";
+  // Pins: icon standing on its point, label above.
+  const pinParts = (style.pins ?? [])
+    .map((p) => ({ ...p, x: p.gx * s, y: p.gy * s }))
+    .filter((p) => p.x >= 0 && p.y >= 0 && p.x <= w && p.y <= h)
+    .map((p) => {
+      const img = `<image href="${esc(p.url)}" x="${(p.x - PIN_SIZE / 2).toFixed(1)}" y="${(p.y - PIN_SIZE).toFixed(1)}" width="${PIN_SIZE}" height="${PIN_SIZE}"/>`;
+      return p.label ? `${img}<text x="${p.x.toFixed(1)}" y="${(p.y - PIN_SIZE - 4).toFixed(1)}">${esc(p.label)}</text>` : img;
+    });
+  const pinGroup = pinParts.length
+    ? `<g fill="#262a32" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="600" text-anchor="middle">${pinParts.join("")}</g>`
+    : "";
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
     `<rect width="100%" height="100%" fill="#ffffff"/>` +
-    `<g fill="none" stroke-linejoin="round" stroke-linecap="round">${parts.join("")}</g>${peakGroup}</svg>`
+    `<g fill="none" stroke-linejoin="round" stroke-linecap="round">${parts.join("")}</g>${peakGroup}${pinGroup}</svg>`
   );
 }
 
