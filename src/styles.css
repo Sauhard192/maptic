@@ -1428,20 +1428,28 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .reset-all { padding: var(--space-2-50) var(--space-4) var(--space-6); }
 .reset-all .ui-button { width: 100%; justify-content: center; }
 
-/* Search pin */
-.place-pin { display: flex; flex-direction: column; align-items: center; cursor: pointer; }
-.place-pin:hover svg { transform: translateY(-2px); }
-.place-pin svg { transition: transform 0.12s ease; }
-.place-pin span::after { content: " · Keep as pin"; font-weight: 400; color: var(--text-secondary); }
-.place-pin svg { width: 24px; height: 32px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.3)); order: 2; }
-.place-pin path { fill: var(--brand-500); stroke: #fff; stroke-width: 1.5; }
-.place-pin circle { fill: #fff; }
-.place-pin span {
-  order: 1; margin-bottom: 2px; padding: 2px 6px; border-radius: 4px;
-  background: rgb(255 255 255 / 0.92); color: #101318;
-  font: 600 11px/1.3 Inter, sans-serif; white-space: nowrap;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+/* Search pin: the place's name, a button to keep it, and the marker */
+.place-pin { display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
+.place-pin-card {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: 3px 3px 3px var(--space-2); border-radius: var(--radius-pill);
+  background: #fff; box-shadow: 0 2px 8px rgb(16 19 24 / 0.14), 0 0 0 1px rgb(16 19 24 / 0.06);
+  font: 600 12px/1.2 Inter, sans-serif; color: #101318; white-space: nowrap;
 }
+.place-pin-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.place-pin-keep {
+  display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 var(--space-2) 0 6px;
+  border: 0; border-radius: var(--radius-pill); background: var(--brand-500); color: #fff;
+  font: 600 11px/1 Inter, sans-serif; cursor: pointer; transition: background 0.12s ease;
+}
+.place-pin-keep svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.place-pin:hover .place-pin-keep { background: var(--brand-600); }
+.place-pin-keep:focus-visible { outline: 2px solid var(--brand-300); outline-offset: 2px; }
+.place-pin-mark { width: 24px; height: 32px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.3)); transition: transform 0.12s ease; }
+.place-pin:hover .place-pin-mark { transform: translateY(-2px); }
+.place-pin-mark path { fill: var(--brand-500); stroke: #fff; stroke-width: 1.5; }
+.place-pin-mark circle { fill: #fff; }
+@media (pointer: coarse) { .place-pin-keep { height: 28px; } }
 
 /* User pins: on the map */
 .user-pin { display: flex; flex-direction: column; align-items: center; cursor: grab; }

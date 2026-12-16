@@ -1526,11 +1526,14 @@ function setPlacePin(place) {
   const lat = Number.isFinite(place.lat) ? place.lat : (b.south + b.north) / 2;
   const el = document.createElement("div");
   el.className = "place-pin";
-  el.innerHTML = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 31s10-10.2 10-18.5C22 6.4 17.5 2 12 2S2 6.4 2 12.5C2 20.8 12 31 12 31z"/><circle cx="12" cy="12.5" r="4"/></svg><span></span>`;
-  el.querySelector("span").textContent = place.name;
-  el.setAttribute("aria-label", `${place.name}: click to keep it as a pin`);
-  el.setAttribute("role", "button");
-  el.title = "Click to keep it as a pin";
+  el.innerHTML = `
+    <div class="place-pin-card">
+      <span class="place-pin-name"></span>
+      <button type="button" class="place-pin-keep"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>Keep as pin</button>
+    </div>
+    <svg class="place-pin-mark" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 31s10-10.2 10-18.5C22 6.4 17.5 2 12 2S2 6.4 2 12.5C2 20.8 12 31 12 31z"/><circle cx="12" cy="12.5" r="4"/></svg>`;
+  el.querySelector(".place-pin-name").textContent = place.name;
+  el.querySelector(".place-pin-keep").setAttribute("aria-label", `Keep ${place.name} as a pin`);
   // Clicking it keeps the place as one of your pins, named after it.
   el.addEventListener("click", (e) => {
     e.stopPropagation();
