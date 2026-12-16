@@ -1399,7 +1399,9 @@ exportMenu.addEventListener("click", async (e) => {
     if (item.dataset.export === "svg" && view3d) {
       setStatus("Drawing the 3D view as vectors…", "busy");
       await nextFrame();
-      const svg = view3d.toSvg();
+      const svg = await view3d.toSvg({
+        onProgress: (p) => setStatus(`Drawing the 3D view as vectors… ${Math.round(p * 100)}%`, "busy"),
+      });
       download(new Blob([svg], { type: "image/svg+xml" }), `${name}-3d.svg`);
       setStatus("SVG ready");
     }

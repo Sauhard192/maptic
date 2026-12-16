@@ -766,7 +766,9 @@ export function createView3D(container) {
     return depth; // rows from the bottom, as WebGL reads them
   }
 
-  function toSvg() {
+  // onProgress(0..1) is called between chunks; the work yields to the page
+  // every ~30 ms, so a dense view never freezes it.
+  async function toSvg({ onProgress } = {}) {
     const w = Math.round(container.clientWidth);
     const h = Math.round(container.clientHeight);
     updateControls();
@@ -776,68 +778,89 @@ export function createView3D(container) {
     const toWorld = terrain.matrixWorld;
     const view = camera.matrixWorldInverse;
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const a = new THREE.Vector3();
-    const b = new THREE.Vector3();
-    const m = new THREE.Vector3();
-    const v = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const q = new THREE.Vector3();
     const col = new THREE.Color();
-    // Screen position and view distance of a world point.
-    const screen = (p) => {
-      v.copy(p).project(camera);
-      const z = -m.copy(p).applyMatrix4(view).z;
-      return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, z, inFront: v.z < 1 };
+    // Screen position and view distance of a scene point (terrain space).
+    const screen = (x, y, z) => {
+      p.set(x, y, z).applyMatrix4(toWorld);
+      const dist = -q.copy(p).applyMatrix4(view).z;
+      p.project(camera);
+      return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, z: dist, inFront: p.z < 1 && dist > 0 };
     };
-    const visible = (s) => {
-      if (!s.inFront || s.x < 0 || s.y < 0 || s.x >= w || s.y >= h) return false;
+    const visible = (x, y, z) => {
+      if (x < 0 || y < 0 || x >= w || y >= h) return false;
       if (!depth) return true;
-      const i = (h - 1 - Math.floor(s.y)) * w + Math.floor(s.x);
-      return s.z <= depth[i] * 1.0005 + 0.01;
+      return z <= depth[(h - 1 - Math.floor(y)) * w + Math.floor(x)] * 1.0005 + 0.01;
     };
-    // Paths keyed by stroke colour and width.
+    // Paths keyed by stroke colour and width. Visibility is tested every
+    // ~1.5 px along a line, but only real bends (segment ends) and the
+    // places a line hides or changes width become points in the file.
     const groups = new Map();
-    let current = null;
-    const addPoint = (key, x, y, start) => {
-      if (!start && current && current.key === key) {
-        current.d += `L${x.toFixed(1)} ${y.toFixed(1)}`;
-        return;
+    const f = (n) => Math.round(n * 10) / 10;
+    let run = null; // the open path: { key, parts, px, py, pending }
+    const close = () => {
+      if (!run) return;
+      if (run.pending) run.parts.push(`L${f(run.px)} ${f(run.py)}`);
+      if (run.parts.length > 1) {
+        if (!groups.has(run.key)) groups.set(run.key, []);
+        groups.get(run.key).push(run.parts.join(""));
       }
-      if (!groups.has(key)) groups.set(key, []);
-      current = { key, d: `M${x.toFixed(1)} ${y.toFixed(1)}` };
-      groups.get(key).push(current);
+      run = null;
     };
+    const total = lineSets.reduce((n, set) => n + set.pos.length / 6, 0);
+    let done = 0;
+    let lastYield = performance.now();
     for (const { pos, col: colours, mat } of lineSets) {
       const perspective = mat.worldUnits;
-      let last = null; // screen end of the previous kept piece
+      let prev = null; // the previous segment's end, reused when lines continue
       for (let i = 0; i < pos.length; i += 6) {
-        a.set(pos[i], pos[i + 1], pos[i + 2]).applyMatrix4(toWorld);
-        b.set(pos[i + 3], pos[i + 4], pos[i + 5]).applyMatrix4(toWorld);
-        const sa = screen(a);
-        const sb = screen(b);
+        if (++done % 2000 === 0 && performance.now() - lastYield > 30) {
+          onProgress?.(done / total);
+          await new Promise((r) => setTimeout(r));
+          lastYield = performance.now();
+        }
+        const continues = prev && prev.src[0] === pos[i] && prev.src[1] === pos[i + 1] && prev.src[2] === pos[i + 2];
+        const sa = continues ? prev.s : screen(pos[i], pos[i + 1], pos[i + 2]);
+        const sb = screen(pos[i + 3], pos[i + 4], pos[i + 5]);
+        prev = { src: [pos[i + 3], pos[i + 4], pos[i + 5]], s: sb };
+        if (!continues) close();
+        if (!sa.inFront || !sb.inFront) { close(); continue; }
         const n = Math.max(1, Math.ceil(Math.hypot(sb.x - sa.x, sb.y - sa.y) / 1.5));
-        const c = (i / 6) * 6; // colours are per vertex, 3 floats each
-        const hex = "#" + col.setRGB(colours[c], colours[c + 1], colours[c + 2]).getHexString();
+        const hex = "#" + col.setRGB(colours[i], colours[i + 1], colours[i + 2]).getHexString();
         for (let k = 0; k < n; k++) {
           const t0 = k / n;
           const t1 = (k + 1) / n;
-          const sm = screen(m.lerpVectors(a, b, (t0 + t1) / 2).clone());
-          if (!visible(sm)) { last = null; continue; }
+          const tm = (t0 + t1) / 2;
+          const mx = sa.x + (sb.x - sa.x) * tm;
+          const my = sa.y + (sb.y - sa.y) * tm;
+          const mz = sa.z + (sb.z - sa.z) * tm;
+          if (!visible(mx, my, mz)) { close(); continue; }
           // Width on screen: fixed px, or scene units seen at this distance.
-          const px = perspective ? (mat.linewidth * h) / (2 * sm.z * tanHalf) : mat.linewidth;
-          const width = Math.max(0.1, Math.round(px * 4) / 4);
-          const key = `${hex}|${width}`;
+          const px = perspective ? (mat.linewidth * h) / (2 * mz * tanHalf) : mat.linewidth;
+          const key = `${hex}|${Math.max(0.1, Math.round(px * 4) / 4)}`;
           const x0 = sa.x + (sb.x - sa.x) * t0;
           const y0 = sa.y + (sb.y - sa.y) * t0;
           const x1 = sa.x + (sb.x - sa.x) * t1;
           const y1 = sa.y + (sb.y - sa.y) * t1;
-          const joins = last && Math.abs(last.x - x0) < 0.05 && Math.abs(last.y - y0) < 0.05 && current?.key === key;
-          if (!joins) addPoint(key, x0, y0, true);
-          addPoint(key, x1, y1, false);
-          last = { x: x1, y: y1 };
+          if (!(run && run.key === key && Math.abs(run.px - x0) < 0.05 && Math.abs(run.py - y0) < 0.05)) {
+            close();
+            run = { key, parts: [`M${f(x0)} ${f(y0)}`], px: x1, py: y1, pending: true };
+          } else {
+            run.px = x1;
+            run.py = y1;
+            run.pending = true;
+          }
+        }
+        // A bend: write the segment's end as a point.
+        if (run?.pending) {
+          run.parts.push(`L${f(run.px)} ${f(run.py)}`);
+          run.pending = false;
         }
       }
-      last = null;
-      current = null;
+      close();
     }
+    onProgress?.(1);
     const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
     const parts = [
       `<?xml version="1.0" encoding="UTF-8"?>`,
@@ -847,7 +870,7 @@ export function createView3D(container) {
     ];
     for (const [key, paths] of groups) {
       const [stroke, width] = key.split("|");
-      parts.push(`<path stroke="${stroke}" stroke-width="${width}" d="${paths.map((p) => p.d).join("")}"/>`);
+      parts.push(`<path stroke="${stroke}" stroke-width="${width}" d="${paths.join("")}"/>`);
     }
     parts.push(`</g>`);
     // Peaks, as shown on screen.
