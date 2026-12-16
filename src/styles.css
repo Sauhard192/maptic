@@ -1371,3 +1371,19 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 }
 /* On the map the first visible section is Contour: no line above it. */
 .app:not([data-view="3d"]) #contour-section::before { display: none; }
+
+/* Match Kinet's properties panel: 12px labels and section titles (medium),
+   28px controls and swatches, 16px section padding. */
+.section-title,
+.section-toggle { font-size: var(--text-label-size); font-weight: var(--font-weight-medium); }
+.field-label,
+.switch-label,
+.field-value { font-size: var(--text-label-size); }
+.select-trigger {
+  min-height: var(--control-height-default);
+  padding: var(--control-padding-block) var(--control-padding-inline);
+  font-size: var(--text-label-size);
+}
+.swatch { width: var(--control-height-default); height: var(--control-height-default); }
+.property-section { padding: var(--space-4); }
+.property-section ~ .property-section::before { left: var(--space-4); right: var(--space-4); }
