@@ -380,7 +380,8 @@ for (const m of menus) {
 $("#draw-btn").addEventListener("click", () => setTool(ui.tool === "select" ? "pan" : "select"));
 $("#view-btn").addEventListener("click", () => { setTool("pan"); useCurrentView(); });
 
-$("#clear-area").addEventListener("click", () => {
+$("#clear-area").addEventListener("click", () => clearArea());
+function clearArea() {
   ui.abort?.abort();
   ui.grid = ui.result = ui.geojson = null;
   setArea(null, { regenerate: false });
@@ -392,7 +393,7 @@ $("#clear-area").addEventListener("click", () => {
   $("#export-btn").disabled = true;
   $("#interval-notice").hidden = true;
   setStatus("");
-});
+}
 
 /* ---------- Elevation + contours ---------- */
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1889,6 +1890,7 @@ function pinsOnGrid() {
 function pinsChanged() {
   syncPinMarkers();
   renderPinList();
+  renderMapEditor();
   push3DPeaks();
   saveState();
 }
@@ -1902,17 +1904,24 @@ function syncPinMarkers() {
     if (!m) {
       const el = document.createElement("div");
       el.className = "user-pin";
+      let dragged = false;
       el.innerHTML = `<img alt="" draggable="false" /><span></span>`;
       m = new maplibregl.Marker({ element: el, anchor: "bottom", draggable: true }).setLngLat([p.lon, p.lat]).addTo(map);
       m.on("dragend", () => {
         const pin = pins.find((q) => q.id === p.id);
         if (!pin) return;
         ({ lng: pin.lon, lat: pin.lat } = m.getLngLat());
+        setTimeout(() => { dragged = false; }); // after the click a drag may end with
+        renderMapEditor();
         push3DPeaks();
         saveState();
       });
+      m.on("dragstart", () => { dragged = true; });
+      m.on("drag", () => { if (mapEditor?.id === p.id) mapEditor.popup.setLngLat(m.getLngLat()); });
       el.addEventListener("click", (e) => {
         e.stopPropagation();
+        if (dragged) return; // a drag isn't a click
+        openMapEditor(pins.find((q) => q.id === p.id));
         openPin = p.id;
         renderPinList();
         pinList.querySelector(`[data-pin="${p.id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -1939,6 +1948,62 @@ function addPin(lngLat, label) {
 const iconButton = (url, label, pressed) =>
   `<button type="button" class="pin-icon-choice" aria-label="${label}" aria-pressed="${pressed}"><img alt="" src="${url}" /></button>`;
 
+// Icon and colour choices for a pin, shared by the panel and the map editor.
+const pickerHTML = (p) => `<div class="pin-picker">
+        <div class="pin-icons">${Object.entries(ICONS).map(([k, v]) => iconButton(iconUrl(k, p.colour), v.name, p.icon === k).replace("<button", `<button data-icon="${k}"`)).join("")}${customIcons.map((u, i) => iconButton(u, "Your icon", p.icon === u).replace("<button", `<button data-custom="${i}"`)).join("")}<button type="button" class="pin-upload" aria-label="Upload an icon" data-tip="Upload your own icon (PNG, JPG or SVG)"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V3M4.5 6.5 8 3l3.5 3.5M3 13.5h10" /></svg></button></div>
+        <div class="pin-colours" ${p.icon.startsWith("data:") ? "hidden" : ""}>${PIN_COLOURS.map((c) => `<button type="button" class="pin-colour" data-colour="${c}" style="--swatch:${c}" aria-label="Colour ${c}" aria-pressed="${p.colour === c}"></button>`).join("")}</div>
+      </div>`;
+
+/* The editor that opens on the map when you click a pin. */
+let mapEditor = null; // { popup, id }
+function openMapEditor(p) {
+  closeMapEditor();
+  const el = document.createElement("div");
+  el.className = "pin-editor-body";
+  el.dataset.pin = p.id;
+  el.addEventListener("input", onPinInput);
+  el.addEventListener("click", onPinClick);
+  el.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" || (e.key === "Enter" && e.target.matches(".pin-label"))) { e.preventDefault(); closeMapEditor(); }
+  });
+  const popup = new maplibregl.Popup({ className: "pin-editor", closeButton: false, offset: [0, -32], maxWidth: "none", focusAfterOpen: false })
+    .setLngLat([p.lon, p.lat])
+    .setDOMContent(el)
+    .addTo(map);
+  popup.on("close", () => { if (mapEditor?.popup === popup) mapEditor = null; });
+  mapEditor = { popup, id: p.id, el };
+  renderMapEditor();
+  const input = el.querySelector(".pin-label");
+  input.focus();
+  input.select();
+}
+function closeMapEditor() {
+  const ed = mapEditor;
+  mapEditor = null;
+  ed?.popup.remove();
+}
+function renderMapEditor() {
+  if (!mapEditor) return;
+  const p = pins.find((q) => q.id === mapEditor.id);
+  if (!p) { closeMapEditor(); return; }
+  const { el, popup } = mapEditor;
+  popup.setLngLat([p.lon, p.lat]);
+  const focused = document.activeElement?.matches(".pin-label") && el.contains(document.activeElement);
+  if (focused) {
+    // Keep the field being typed in; redraw the rest.
+    el.querySelector(".pin-picker").outerHTML = pickerHTML(p);
+    return;
+  }
+  el.innerHTML = `
+    <input class="pin-label" type="text" spellcheck="false" aria-label="Pin label" placeholder="No label" />
+    ${pickerHTML(p)}
+    <div class="pin-editor-actions">
+      <span class="pin-editor-coords">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</span>
+      <button type="button" class="ui-button ui-button--tertiary pin-remove-text">Remove</button>
+    </div>`;
+  el.querySelector(".pin-label").value = p.label;
+}
+
 function renderPinList() {
   pinList.replaceChildren();
   $("#pin-help").hidden = pins.length > 0 && ui.tool !== "pin";
@@ -1954,10 +2019,7 @@ function renderPinList() {
         <button type="button" class="pin-go" aria-label="Show on map" data-tip="Show on map"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.5" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" /></svg></button>
         <button type="button" class="pin-remove" aria-label="Remove pin" data-tip="Remove pin"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg></button>
       </div>
-      ${open ? `<div class="pin-picker">
-        <div class="pin-icons">${Object.entries(ICONS).map(([k, v]) => iconButton(iconUrl(k, p.colour), v.name, p.icon === k).replace("<button", `<button data-icon="${k}"`)).join("")}${customIcons.map((u, i) => iconButton(u, "Your icon", p.icon === u).replace("<button", `<button data-custom="${i}"`)).join("")}<button type="button" class="pin-upload" aria-label="Upload an icon" data-tip="Upload your own icon (PNG, JPG or SVG)"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V3M4.5 6.5 8 3l3.5 3.5M3 13.5h10" /></svg></button></div>
-        <div class="pin-colours" ${p.icon.startsWith("data:") ? "hidden" : ""}>${PIN_COLOURS.map((c) => `<button type="button" class="pin-colour" data-colour="${c}" style="--swatch:${c}" aria-label="Colour ${c}" aria-pressed="${p.colour === c}"></button>`).join("")}</div>
-      </div>` : ""}`;
+      ${open ? pickerHTML(p) : ""}`;
     li.querySelector(".pin-label").value = p.label;
     pinList.append(li);
   }
@@ -1967,20 +2029,22 @@ function pinFromEvent(e) {
   const id = e.target.closest("[data-pin]")?.dataset.pin;
   return pins.find((p) => p.id === id);
 }
-pinList.addEventListener("input", (e) => {
+function onPinInput(e) {
   const p = pinFromEvent(e);
   if (!p || !e.target.matches(".pin-label")) return;
   p.label = e.target.value;
+  // Keep the other editor's field in step.
+  for (const input of document.querySelectorAll(`[data-pin="${p.id}"] .pin-label`)) if (input !== e.target) input.value = p.label;
   syncPinMarkers();
   push3DPeaks();
-});
-pinList.addEventListener("click", (e) => {
+}
+function onPinClick(e) {
   const p = pinFromEvent(e);
   if (!p) return;
   const t = e.target.closest("button");
   if (!t) return;
   if (t.matches(".pin-icon-btn")) { openPin = openPin === p.id ? null : p.id; renderPinList(); return; }
-  if (t.matches(".pin-remove")) { pins = pins.filter((q) => q !== p); if (openPin === p.id) openPin = null; pinsChanged(); return; }
+  if (t.matches(".pin-remove, .pin-remove-text")) { pins = pins.filter((q) => q !== p); if (openPin === p.id) openPin = null; pinsChanged(); return; }
   if (t.matches(".pin-go")) { map.easeTo({ center: [p.lon, p.lat], duration: 700 }); return; }
   if (t.matches(".pin-upload")) { $("#pin-upload").dataset.for = p.id; $("#pin-upload").click(); return; }
   if (t.dataset.icon) p.icon = t.dataset.icon;
@@ -1989,7 +2053,9 @@ pinList.addEventListener("click", (e) => {
   else return;
   pinStyle = { icon: p.icon, colour: p.colour };
   pinsChanged();
-});
+}
+pinList.addEventListener("input", onPinInput);
+pinList.addEventListener("click", onPinClick);
 $("#pin-upload").addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   e.target.value = "";
@@ -2020,6 +2086,7 @@ map.on("click", (e) => {
 
 function saveState() {
   if (restoring) return;
+  recordHistory();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const c = map.getCenter();
@@ -2051,6 +2118,21 @@ function restoreState() {
   if (!state) return;
   restoring = true;
   try {
+    applyDoc(state);
+    if (state.map?.center) map.jumpTo(state.map);
+    if (state.pin) { setPlacePin(state.pin); searchInput.value = state.pin.name; }
+    if (state.pinStyle) pinStyle = state.pinStyle;
+    savedCamera = state.camera ?? null;
+    if (state.view && state.view !== app.dataset.view) setView(state.view);
+  } finally {
+    restoring = false;
+    syncResets();
+  }
+}
+
+/** Applies the parts of your work that undo covers: settings, area, pins. */
+function applyDoc(state) {
+  {
     const s = state.settings ?? {};
     const s3 = state.settings3d ?? {};
     // Values with no control of their own.
@@ -2069,27 +2151,88 @@ function restoreState() {
     }
     if (s3.background) setBackground(s3.background);
     applyContourStyle();
-    if (state.map?.center) map.jumpTo(state.map);
-    if (state.pin) { setPlacePin(state.pin); searchInput.value = state.pin.name; }
-    if (Array.isArray(state.pins)) pins = state.pins;
-    if (Array.isArray(state.customIcons)) customIcons = state.customIcons;
-    if (state.pinStyle) pinStyle = state.pinStyle;
+    if (Array.isArray(state.pins)) pins = structuredClone(state.pins);
+    if (Array.isArray(state.customIcons)) customIcons = [...state.customIcons];
+    if (openPin && !pins.some((p) => p.id === openPin)) openPin = null;
     syncPinMarkers();
     renderPinList();
-    savedCamera = state.camera ?? null;
-    if (state.view && state.view !== app.dataset.view) setView(state.view);
+    renderMapEditor();
+    push3DPeaks();
     // The area is drawn once the map's sources exist (see map "load").
-    if (state.area) {
-      if (map.getSource("area")) setArea(state.area);
+    const current = ui.area ?? pendingArea ?? null;
+    if (!same(state.area ?? null, current)) {
+      if (!state.area) { pendingArea = null; clearArea(); }
+      else if (map.getSource("area")) setArea(state.area);
       else pendingArea = state.area;
     }
-  } finally {
-    restoring = false;
-    syncResets();
   }
 }
+
+/* ---------- Undo / redo ----------
+   Snapshots of your work (settings, area, pins), taken when changes settle,
+   so dragging a slider is one step. The map position, 3D camera and tab are
+   not part of it. */
+const undoStack = [];
+let historyAt = -1;
+let historyTimer = 0;
+let applyingHistory = false;
+const docSnapshot = () =>
+  JSON.stringify({ settings, settings3d, area: ui.area ?? pendingArea ?? null, pins, customIcons });
+function recordHistory() {
+  if (applyingHistory || restoring) return;
+  clearTimeout(historyTimer);
+  historyTimer = setTimeout(commitHistory, 400);
+}
+function commitHistory() {
+  clearTimeout(historyTimer);
+  if (applyingHistory) return;
+  const snap = docSnapshot();
+  if (snap === undoStack[historyAt]) return;
+  undoStack.splice(historyAt + 1);
+  undoStack.push(snap);
+  if (undoStack.length > 100) undoStack.shift();
+  historyAt = undoStack.length - 1;
+  syncHistoryButtons();
+}
+function stepHistory(by) {
+  commitHistory(); // a change still settling counts as a step
+  const to = historyAt + by;
+  if (to < 0 || to >= undoStack.length) return;
+  historyAt = to;
+  applyingHistory = true;
+  try {
+    applyDoc(JSON.parse(undoStack[to]));
+  } finally {
+    // Controls report their changes in microtasks; let those pass first.
+    setTimeout(() => {
+      clearTimeout(historyTimer);
+      undoStack[historyAt] = docSnapshot();
+      applyingHistory = false;
+      syncResets();
+      syncHistoryButtons();
+      saveState();
+    });
+  }
+  setStatus(by < 0 ? "Undone" : "Redone");
+}
+function syncHistoryButtons() {
+  $("#undo-btn").disabled = historyAt <= 0;
+  $("#redo-btn").disabled = historyAt >= undoStack.length - 1;
+}
+$("#undo-btn").addEventListener("click", () => stepHistory(-1));
+$("#redo-btn").addEventListener("click", () => stepHistory(1));
+window.addEventListener("keydown", (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k !== "z" && k !== "y") return;
+  // Text fields keep their own undo.
+  if (e.target.closest?.('input[type="text"], input[type="search"], textarea, [contenteditable]')) return;
+  e.preventDefault();
+  stepHistory(k === "y" || e.shiftKey ? 1 : -1);
+});
 restoreState();
 syncResets();
+commitHistory(); // the starting point for undo
 
 // Scrolling panels get overlay scrollbars that don't take content width.
 for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverlayScrollbar(el);

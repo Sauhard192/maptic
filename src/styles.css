@@ -1496,3 +1496,19 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .pin-colour[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--brand-500); }
 .pin-add { width: 100%; justify-content: center; }
 .pin-add.is-active { border-color: var(--brand-500); color: var(--brand-600); background: var(--brand-100); }
+
+/* Undo / redo in the top bar */
+.history-buttons { display: flex; gap: 2px; order: 2; }
+.history-buttons .icon-button:disabled { opacity: 0.35; }
+
+/* Pin editor on the map */
+.maplibregl-popup.pin-editor .maplibregl-popup-content {
+  width: 232px; padding: var(--space-2); border-radius: var(--radius-card);
+  box-shadow: 0 6px 24px rgb(16 19 24 / 0.16), 0 0 0 1px rgb(16 19 24 / 0.06);
+}
+.pin-editor-body { display: flex; flex-direction: column; gap: var(--space-2); font-size: 12px; }
+.pin-editor-body .pin-label { flex: none; width: 100%; }
+.pin-editor-body .pin-picker { padding: var(--space-1); }
+.pin-editor-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.pin-editor-coords { color: var(--text-secondary); font-variant-numeric: tabular-nums; font-size: 11px; }
+.pin-remove-text { height: 24px; padding: 0 var(--space-2); color: #c9302c; }

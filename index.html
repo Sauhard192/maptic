@@ -26,6 +26,14 @@
         </form>
 
         <div class="header-actions">
+          <div class="history-buttons">
+            <button type="button" class="ui-button ui-button--tertiary icon-button" id="undo-btn" aria-label="Undo" data-tip="Undo (⌘Z)" disabled>
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3M2.5 6h7a4 4 0 0 1 0 8H7" /></svg>
+            </button>
+            <button type="button" class="ui-button ui-button--tertiary icon-button" id="redo-btn" aria-label="Redo" data-tip="Redo (⇧⌘Z)" disabled>
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l3 3-3 3M13.5 6h-7a4 4 0 0 0 0 8H9" /></svg>
+            </button>
+          </div>
           <span class="status" id="status" data-state="idle" hidden><i></i><span></span></span>
         </div>
       </header>
