@@ -1487,6 +1487,7 @@ export function createView3D(container) {
       const reshape = SHAPE_OPTS.some((k) => k in next && next[k] !== opts[k]);
       Object.assign(opts, next);
       applyOptions();
+      if (visible && !exporting) drawPreview(true);
       if (reshape && data) {
         dirty = true;
         if (visible) build();
