@@ -43,6 +43,7 @@ const settings = {
   peakMin: null, // metres; null = lowest in the area
   peakMax: null,
 };
+const DEFAULTS = structuredClone(settings);
 // UI / working state.
 const ui = {
   tool: "pan",
@@ -874,7 +875,7 @@ const intervalSelect = createSelect($("#interval-select"), {
   },
 });
 
-createSelect($("#index-select"), {
+const indexSelect = createSelect($("#index-select"), {
   label: "index-label",
   value: settings.indexEvery,
   options: [
@@ -990,6 +991,7 @@ const settings3d = {
   edgeFade: 0,
 };
 
+const DEFAULTS3D = structuredClone(settings3d);
 let last3DArea = null; // the area the 3D camera was last framed on
 function sync3D() {
   if (!view3d) return;
@@ -1035,6 +1037,7 @@ async function setView(view) {
   closeMenus();
   syncSwatches(); // the Style colour now belongs to this view
   placeContourFields();
+  queueMicrotask(syncResets);
   map.resize(); // the map shares the stage with the 3D view in the 3D tab
   if (view === "3d") {
     update3DEmpty();
@@ -1625,13 +1628,13 @@ function renderStyleThumbs(createView3D) {
   document.body.append(box);
   const view = createView3D(box);
   try {
-    view.setStyle({ color: "#30343c", byHeight: false, width: 1, indexWidth: 1, colorFor: () => "#30343c" });
-    view.setOptions({ background: "#f0f2f5", exaggeration: 1.6, hideHidden: true, ridgeCount: 34, ridgeWidth: 1, ridgePerspective: false, ridgeAngle: 0, edgeFade: 0.7 });
+    view.setStyle({ color: "#3a3f4a", byHeight: false, width: 1, indexWidth: 1, colorFor: () => "#3a3f4a" });
+    view.setOptions({ background: "#ffffff", exaggeration: 1.6, hideHidden: true, ridgeCount: 30, ridgeWidth: 1, ridgePerspective: false, ridgeAngle: 0, edgeFade: 0.7 });
     view.setData({ grid, values, levels, cellMetres: 40 }, { newArea: true });
     view.show();
     // The whole scene inside the card with a margin; its edges dissolve
     // (edge fade) so nothing looks cut off by the card.
-    view.setCamera({ tilt: 30, turn: 340, zoom: 1.1 });
+    view.setCamera({ tilt: 30, turn: 0, zoom: 1 });
     for (const style of ["contours", "ridges"]) {
       view.setOptions({ lineStyle: style });
       const img = document.querySelector(`[data-thumb="${style}"]`);
@@ -1642,3 +1645,100 @@ function renderStyleThumbs(createView3D) {
     box.remove();
   }
 }
+
+/* ---------- Reset buttons ----------
+   Every option gets a circular-arrow button beside its name, shown while
+   it differs from its default. Resetting goes through the control's own
+   handlers, so everything that follows a change (rebuilds, 3D) still runs. */
+const RESET_ICON = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 8a5.25 5.25 0 1 0 1.6-3.8M2.75 2.25v3h3" /></svg>';
+const resets = [];
+const same = (a, b) => String(a) === String(b);
+function addReset(row, name, isDefault, reset) {
+  if (!row) return;
+  const label = row.querySelector(".field-label") ?? row;
+  const after = label.querySelector(".info") ?? label.firstElementChild;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "reset-btn";
+  btn.setAttribute("aria-label", `Reset ${name}`);
+  btn.dataset.tip = "Reset to default";
+  btn.innerHTML = RESET_ICON;
+  btn.hidden = true;
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    reset();
+    syncResets();
+  });
+  after.after(btn);
+  resets.push({ btn, isDefault });
+}
+function syncResets() {
+  for (const r of resets) r.btn.hidden = r.isDefault();
+}
+const rowOf = (el) => el.closest(".field, .slider-row, .switch-label");
+const nameOf = (row) => {
+  const el = row?.querySelector(".field-label > span:first-child") ?? row?.querySelector(":scope > span:first-child");
+  return (el?.textContent ?? "option").trim().toLowerCase();
+};
+
+// Sliders and switches.
+for (const [attr, obj, defs] of [["setting", settings, DEFAULTS], ["setting3d", settings3d, DEFAULTS3D]]) {
+  for (const input of document.querySelectorAll(`input[data-${attr}]`)) {
+    const key = input.dataset[attr];
+    const row = rowOf(input);
+    addReset(row, nameOf(row), () => same(obj[key], defs[key]), () => {
+      if (input.type === "checkbox") input.checked = defs[key];
+      else input.value = defs[key];
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  // Button groups and cards.
+  for (const group of document.querySelectorAll(`[data-${attr}]:not(input)`)) {
+    const key = group.dataset[attr];
+    const row = rowOf(group);
+    addReset(row, nameOf(row), () => same(obj[key], defs[key]), () => {
+      group.querySelector(`[data-value="${defs[key]}"]`)?.click();
+    });
+  }
+}
+// Contour spacing and bold lines (dropdowns).
+addReset(rowOf($("#interval-select")), "contour spacing", () => same(settings.interval, DEFAULTS.interval), () => {
+  settings.interval = DEFAULTS.interval;
+  $("#custom-interval").hidden = true;
+  intervalSelect.set(DEFAULTS.interval);
+  rebuild();
+});
+addReset(rowOf($("#index-select")), "bold lines", () => same(settings.indexEvery, DEFAULTS.indexEvery), () => {
+  settings.indexEvery = DEFAULTS.indexEvery;
+  indexSelect.set(DEFAULTS.indexEvery);
+  syncBoldWidth();
+  rebuild();
+});
+// Line colour: the default of the view it belongs to.
+addReset(rowOf($("#swatches")), "line colour", () => {
+  const style = activeLineStyle();
+  const def = app.dataset.view === "3d" ? DEFAULTS3D : DEFAULTS;
+  return style.byHeight === def.byHeight && style.color.toLowerCase() === def.color.toLowerCase();
+}, () => {
+  const style = activeLineStyle();
+  const def = app.dataset.view === "3d" ? DEFAULTS3D : DEFAULTS;
+  style.byHeight = def.byHeight;
+  style.color = def.color;
+  applyContourStyle();
+});
+// 3D background.
+addReset(rowOf($("#bg-swatches")), "background", () => same(settings3d.background.toLowerCase(), DEFAULTS3D.background), () => setBackground(DEFAULTS3D.background));
+// Peak height range.
+addReset(rowOf($("#peak-range")), "height range", () => settings.peakMin == null && settings.peakMax == null, () => {
+  $("#peak-min").value = $("#peak-min").min;
+  $("#peak-max").value = $("#peak-max").max;
+  $("#peak-min").dispatchEvent(new Event("input", { bubbles: true }));
+  syncDualRange();
+});
+// Any change in the panel may change which resets show.
+for (const type of ["input", "change", "click"]) {
+  $("aside.properties").addEventListener(type, () => queueMicrotask(syncResets));
+}
+syncResets();

@@ -1240,20 +1240,48 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 /* A switch that heads its own options sits with them as one group. */
 .stack > .switch-label + .stack { margin-top: calc(var(--space-2) - var(--space-4)); }
 
-/* 3D line style: image cards, like the background map picker. */
+/* 3D line style: two cards, each a real render of the same small scene. */
 .style-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: var(--space-2);
 }
+.style-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: var(--border-width-default) solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color var(--duration-hover) var(--ease-standard), box-shadow var(--duration-hover) var(--ease-standard), color var(--duration-hover) var(--ease-standard);
+}
+.style-card:hover:not([aria-pressed="true"]) { border-color: var(--border-default, var(--neutral-300)); color: var(--text-primary); }
+.style-card[aria-pressed="true"] {
+  border-color: var(--brand-500);
+  box-shadow: 0 0 0 1px var(--brand-500);
+  color: var(--text-on-tonal);
+}
+.style-card:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .style-thumb {
   display: block;
   width: 100%;
   aspect-ratio: 4 / 3;
-  border-radius: var(--radius-small);
-  background: var(--surface-control);
+  object-fit: cover;
+  background: #fff;
 }
-.style-thumb { object-fit: cover; }
+.style-card > span {
+  padding: calc(var(--space-1) + var(--space-0-50)) var(--space-2);
+  border-top: var(--border-width-default) solid var(--border-subtle);
+  font-size: var(--text-caption-size);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+}
 
 /* Empty 3D: "Use current view" picks an area; the map panel glows briefly
    and a tip points at the area it chose. */
@@ -1309,3 +1337,37 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .contour-slot[data-line-style="ridges"] .contour-only { display: none; }
 .field-pair > .field { margin: 0; }
 #section-contour .field-pair { display: flex; flex-direction: column; gap: var(--space-4); }
+
+/* Reset-to-default button beside an option's name (shown once changed). */
+.reset-btn {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text-on-tonal); /* brand: this option is changed */
+  cursor: pointer;
+  transition: background var(--duration-hover) var(--ease-standard), color var(--duration-hover) var(--ease-standard);
+}
+.reset-btn .ui-icon { width: 13px; height: 13px; }
+.reset-btn:hover { background: var(--surface-hover); }
+.reset-btn:focus-visible { outline: 2px solid var(--border-focus, var(--brand-500)); outline-offset: 1px; }
+.reset-btn[hidden] { display: none; }
+.switch-label > .reset-btn { margin-left: calc(-1 * var(--space-1)); margin-right: auto; }
+
+/* Section separators: inset from the panel edges. */
+.property-section { position: relative; border-bottom: 0; }
+.property-section ~ .property-section::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--space-5);
+  right: var(--space-5);
+  border-top: var(--border-width-default) solid var(--border-subtle);
+}
+/* On the map the first visible section is Contour: no line above it. */
+.app:not([data-view="3d"]) #contour-section::before { display: none; }

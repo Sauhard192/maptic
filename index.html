@@ -114,8 +114,8 @@
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-2h2M11.5 3.5h2v2M13.5 10.5v2h-2M4.5 12.5h-2v-2" /></svg>
             <span class="tool-label">Use current view</span>
           </button>
-          <button class="ui-button ui-button--secondary icon-button" id="clear-area" aria-label="Clear area" data-tip="Clear area and its contours" hidden>
-            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.7 8.5h6.6l.7-8.5M6.75 7v3.5M9.25 7v3.5" /></svg>
+          <button class="ui-button ui-button--secondary icon-button" id="clear-area" aria-label="Start over" data-tip="Start over: clear the area and its contours" hidden>
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 8a5.25 5.25 0 1 0 1.6-3.8M2.75 2.25v3h3" /></svg>
           </button>
           <div class="menu-wrap export-wrap">
             <button class="ui-button ui-button--primary export-button" id="export-btn" aria-haspopup="menu" aria-expanded="false" disabled>
@@ -164,25 +164,17 @@
               <button type="button" class="info" aria-label="About line styles" data-tip="Contours join points of equal height. Ridgelines cut the land into parallel slices and draw each slice's profile, like a ridgeline poster."></button>
             </div>
             <div class="style-cards" role="group" aria-labelledby="linestyle-label" data-setting3d="lineStyle">
-              <button class="basemap-card" data-value="contours" aria-pressed="true">
+              <button class="style-card" data-value="contours" aria-pressed="true">
                 <img class="style-thumb" data-thumb="contours" alt="" draggable="false" />
                 <span>Contours</span>
               </button>
-              <button class="basemap-card" data-value="ridges" aria-pressed="false">
+              <button class="style-card" data-value="ridges" aria-pressed="false">
                 <img class="style-thumb" data-thumb="ridges" alt="" draggable="false" />
                 <span>Ridgelines</span>
               </button>
             </div>
           </div>
           <div class="contour-slot" id="contour-slot"></div>
-          <label class="slider-row">
-            <span class="field-label">
-              <span>Fade at edges</span>
-              <button type="button" class="info" aria-label="About edge fade" data-tip="Near the area's edges, lines break into shorter and shorter dashes, so the drawing dissolves instead of ending at a hard cut."></button>
-              <span class="field-value" id="edgeFade-value">Off</span>
-            </span>
-            <input class="control-slider" type="range" min="0" max="0.6" step="0.05" value="0" data-setting3d="edgeFade" />
-          </label>
           <div class="stack" id="ridge-options" hidden>
             <label class="slider-row">
               <span class="field-label"><span>Ridgelines</span><span class="field-value" id="ridgeCount-value">90</span></span>
@@ -203,22 +195,6 @@
               <span class="field-label"><span>Direction</span><span class="field-value" id="ridgeAngle-value">45°</span></span>
               <input class="control-slider" type="range" min="0" max="175" step="5" value="45" data-setting3d="ridgeAngle" />
             </label>
-          </div>
-          <div class="field">
-            <div class="field-label">
-              <span id="bg-label">Background</span>
-              <span class="field-value field-value--quiet" id="bg-name">White</span>
-            </div>
-            <div class="swatches" id="bg-swatches" role="radiogroup" aria-labelledby="bg-label">
-              <button type="button" class="swatch" role="radio" style="--swatch: #1d1b1f" data-color="#1d1b1f" data-name="Charcoal" aria-label="Charcoal" data-tip="Charcoal"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #0f1a2e" data-color="#0f1a2e" data-name="Night" aria-label="Night" data-tip="Night"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #ffffff" data-color="#ffffff" data-name="White" aria-label="White" data-tip="White"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #f3efe6" data-color="#f3efe6" data-name="Paper" aria-label="Paper" data-tip="Paper"></button>
-              <label class="swatch swatch--custom" role="radio" data-name="Custom" data-tip="Custom background">
-                <input type="color" value="#ffffff" id="bg-custom" aria-label="Custom background colour" />
-                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8" /></svg>
-              </label>
-            </div>
           </div>
           <label class="switch-label">
             <span class="field-label">
@@ -348,6 +324,30 @@
             <span class="field-label"><span>Bold line width</span><span class="field-value" id="indexWidth-value">2.25 px</span></span>
             <input class="control-slider" type="range" min="0.5" max="6" step="0.25" value="2.25" data-setting="indexWidth" />
           </label>
+          <label class="slider-row view3d-only">
+            <span class="field-label">
+              <span>Fade at edges</span>
+              <button type="button" class="info" aria-label="About edge fade" data-tip="Near the area's edges, lines break into shorter and shorter dashes, so the drawing dissolves instead of ending at a hard cut."></button>
+              <span class="field-value" id="edgeFade-value">Off</span>
+            </span>
+            <input class="control-slider" type="range" min="0" max="0.6" step="0.05" value="0" data-setting3d="edgeFade" />
+          </label>
+          <div class="field view3d-only">
+            <div class="field-label">
+              <span id="bg-label">Background</span>
+              <span class="field-value field-value--quiet" id="bg-name">White</span>
+            </div>
+            <div class="swatches" id="bg-swatches" role="radiogroup" aria-labelledby="bg-label">
+              <button type="button" class="swatch" role="radio" style="--swatch: #1d1b1f" data-color="#1d1b1f" data-name="Charcoal" aria-label="Charcoal" data-tip="Charcoal"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #0f1a2e" data-color="#0f1a2e" data-name="Night" aria-label="Night" data-tip="Night"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #ffffff" data-color="#ffffff" data-name="White" aria-label="White" data-tip="White"></button>
+              <button type="button" class="swatch" role="radio" style="--swatch: #f3efe6" data-color="#f3efe6" data-name="Paper" aria-label="Paper" data-tip="Paper"></button>
+              <label class="swatch swatch--custom" role="radio" data-name="Custom" data-tip="Custom background">
+                <input type="color" value="#ffffff" id="bg-custom" aria-label="Custom background colour" />
+                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8" /></svg>
+              </label>
+            </div>
+          </div>
           </div>
         </section>
 
@@ -355,6 +355,7 @@
         <section class="property-section map-only">
           <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-map"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2 4.5v8.5L6 11.5l4 1.5 4-1.5V3l-4 1.5zM6 3v8.5M10 4.5V13" /></svg>Map<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
           <div class="section-body stack" id="section-map">
+          <div class="field">
           <div class="field-label"><span id="basemap-label">Background map</span></div>
           <div class="basemap-cards" role="group" aria-labelledby="basemap-label" data-setting="basemap">
             <button class="basemap-card" data-value="map" aria-pressed="false">
@@ -365,6 +366,7 @@
               <img class="basemap-thumb basemap-thumb--muted" alt="" draggable="false" />
               <span>Muted</span>
             </button>
+          </div>
           </div>
           <label class="switch-label">
             <span class="field-label">
