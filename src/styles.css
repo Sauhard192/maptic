@@ -222,11 +222,13 @@ button:focus-visible, input:focus-visible {
   position: relative;
   min-height: 0;
   border-radius: var(--radius-canvas);
-  overflow: hidden;
+  /* Not clipped, so menus can open over the side panel; the map and the
+     3D view round their own corners. */
+  overflow: visible;
   background: var(--surface-panel);
   box-shadow: var(--shadow-canvas);
 }
-#map { position: absolute; inset: 0; }
+#map { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
 .stage.is-selecting .maplibregl-canvas-container canvas { cursor: crosshair; }
 .stage-tools {
   position: absolute;
@@ -889,6 +891,11 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
 .app[data-view="3d"] :is(#map, .scene3d, .stage-empty) {
   border-radius: var(--radius-canvas);
   overflow: hidden;
+}
+.app[data-view="3d"] .scene3d { overflow: visible; }
+.scene3d { border-radius: var(--radius-canvas); }
+.scene3d > :is(canvas, .peaks3d, .pins3d) { border-radius: inherit; }
+.app[data-view="3d"] :is(#map, .scene3d, .stage-empty) {
   background: var(--surface-panel);
   box-shadow: var(--shadow-canvas);
 }
@@ -1525,10 +1532,13 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .history-buttons .icon-button:disabled { opacity: 0.35; }
 
 /* Pin editor on the map */
-.maplibregl-popup.pin-editor .maplibregl-popup-content {
-  width: 232px; padding: var(--space-2); border-radius: var(--radius-card);
+.pin-editor {
+  position: fixed; z-index: 40; width: 232px; padding: var(--space-2);
+  border-radius: var(--radius-card); background: var(--surface-panel);
   box-shadow: 0 6px 24px rgb(16 19 24 / 0.16), 0 0 0 1px rgb(16 19 24 / 0.06);
+  animation: menu-in var(--duration-enter) var(--ease-enter);
 }
+.pin-editor[hidden] { display: none; }
 .pin-editor-body { display: flex; flex-direction: column; gap: var(--space-2); font-size: 12px; }
 .pin-editor-body .pin-label { flex: none; width: 100%; }
 .pin-editor-body .pin-picker { padding: var(--space-1); }
@@ -1573,3 +1583,6 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .export-frame-option[aria-pressed="true"] { border-color: var(--brand-500); box-shadow: 0 0 0 1px var(--brand-500); color: var(--brand-600); }
 .export-frame-option i { flex: none; border: 1.5px solid currentColor; border-radius: 2px; opacity: 0.75; }
 .export-frame-option i.is-view { border-style: dashed; }
+
+/* Popovers on the map and 3D view open above the side panel. */
+.stage-tools, .scene3d-tools { z-index: 20; }

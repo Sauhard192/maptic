@@ -2065,7 +2065,12 @@ function syncPinMarkers() {
         saveState();
       });
       m.on("dragstart", () => { dragged = true; });
-      m.on("drag", () => { if (mapEditor?.id === p.id) mapEditor.popup.setLngLat(m.getLngLat()); });
+      m.on("drag", () => {
+        if (mapEditor?.id !== p.id) return;
+        const { lng, lat } = m.getLngLat();
+        mapEditor.lngLat = [lng, lat];
+        placeMapEditor();
+      });
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         if (dragged) return; // a drag isn't a click
@@ -2103,7 +2108,9 @@ const pickerHTML = (p) => `<div class="pin-picker">
       </div>`;
 
 /* The editor that opens on the map when you click a pin. */
-let mapEditor = null; // { popup, id }
+// It floats above the page (not inside the map, which clips), so it can
+// open over the side panel; it follows its pin as the map moves.
+let mapEditor = null; // { card, el, id, lngLat }
 function openMapEditor(p) {
   closeMapEditor();
   const el = document.createElement("div");
@@ -2114,12 +2121,13 @@ function openMapEditor(p) {
   el.addEventListener("keydown", (e) => {
     if (e.key === "Escape" || (e.key === "Enter" && e.target.matches(".pin-label"))) { e.preventDefault(); closeMapEditor(); }
   });
-  const popup = new maplibregl.Popup({ className: "pin-editor", closeButton: false, offset: [0, -32], maxWidth: "none", focusAfterOpen: false })
-    .setLngLat([p.lon, p.lat])
-    .setDOMContent(el)
-    .addTo(map);
-  popup.on("close", () => { if (mapEditor?.popup === popup) mapEditor = null; });
-  mapEditor = { popup, id: p.id, el };
+  const card = document.createElement("div");
+  card.className = "pin-editor";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", "Edit pin");
+  card.append(el);
+  document.body.append(card);
+  mapEditor = { card, id: p.id, el, lngLat: [p.lon, p.lat] };
   renderMapEditor();
   const input = el.querySelector(".pin-label");
   input.focus();
@@ -2128,18 +2136,48 @@ function openMapEditor(p) {
 function closeMapEditor() {
   const ed = mapEditor;
   mapEditor = null;
-  ed?.popup.remove();
+  ed?.card.remove();
 }
+// Above the pin; below it if there's no room; always inside the window.
+function placeMapEditor() {
+  if (!mapEditor) return;
+  const { card, lngLat } = mapEditor;
+  const box = map.getContainer().getBoundingClientRect();
+  const pt = map.project(lngLat);
+  const x = box.left + pt.x;
+  const y = box.top + pt.y;
+  // Off the visible map: nothing to point at.
+  card.hidden = pt.x < 0 || pt.y < 0 || pt.x > box.width || pt.y > box.height;
+  if (card.hidden) return;
+  const w = card.offsetWidth;
+  const h = card.offsetHeight;
+  const m = 8;
+  let top = y - 32 - 8 - h; // above the 26 px icon and its label
+  if (top < m) top = y + 8;
+  const left = Math.min(window.innerWidth - w - m, Math.max(m, x - w / 2));
+  card.style.left = `${Math.round(left)}px`;
+  card.style.top = `${Math.round(Math.min(top, window.innerHeight - h - m))}px`;
+}
+map.on("move", placeMapEditor);
+window.addEventListener("resize", placeMapEditor);
+// A click on the map (not a pin) closes it, as a popup would.
+map.on("click", () => { if (ui.tool !== "pin") closeMapEditor(); });
+document.addEventListener("pointerdown", (e) => {
+  if (mapEditor && !e.target.closest(".pin-editor, .user-pin, .select-menu, #pin-list")) {
+    if (!e.target.closest("#map")) closeMapEditor();
+  }
+});
 function renderMapEditor() {
   if (!mapEditor) return;
   const p = pins.find((q) => q.id === mapEditor.id);
   if (!p) { closeMapEditor(); return; }
-  const { el, popup } = mapEditor;
-  popup.setLngLat([p.lon, p.lat]);
+  const { el } = mapEditor;
+  mapEditor.lngLat = [p.lon, p.lat];
   const focused = document.activeElement?.matches(".pin-label") && el.contains(document.activeElement);
   if (focused) {
     // Keep the field being typed in; redraw the rest.
     el.querySelector(".pin-picker").outerHTML = pickerHTML(p);
+    placeMapEditor();
     return;
   }
   el.innerHTML = `
@@ -2150,6 +2188,7 @@ function renderMapEditor() {
       <button type="button" class="ui-button ui-button--tertiary pin-remove-text">Remove</button>
     </div>`;
   el.querySelector(".pin-label").value = p.label;
+  placeMapEditor();
 }
 
 function renderPinList() {
