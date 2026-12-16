@@ -1,0 +1,8 @@
+// Empty-state art: a folded map with a dashed route and two pins.
+// Each copy gets its own clip-path id, since ids are page-wide.
+const SVG = `<svg class="map-art" viewBox="0 0 136 84" aria-hidden="true"><defs><clipPath id="CLIP"><polygon points="14,24 41,17 68,24 95,17 122,24 122,70 95,63 68,70 41,63 14,70" /></clipPath></defs><ellipse class="map-shadow" cx="68" cy="77" rx="56" ry="4.5" /><g class="map-sheet"><polygon class="map-panel" points="14,24 41,17 41,63 14,70" /><polygon class="map-panel map-panel--shade" points="41,17 68,24 68,70 41,63" /><polygon class="map-panel" points="68,24 95,17 95,63 68,70" /><polygon class="map-panel map-panel--shade" points="95,17 122,24 122,70 95,63" /><g class="map-contours" clip-path="url(#CLIP)"><ellipse cx="92" cy="44" rx="24" ry="15" /><ellipse cx="92" cy="44" rx="15" ry="9" /><ellipse cx="92" cy="44" rx="6.5" ry="4" /><path d="M8 50c12-7 22 5 36-2s16-14 26-10" /><path d="M8 36c10-6 20 2 30-3" /></g><path class="map-route" d="M27 59c6-10 12-18 19-19s14 14 24 12 20-14 36-14" /><path class="map-x" d="m22 54 6 6m0-6-6 6" /></g><g class="map-pin map-pin--a" transform="translate(46 40)"><g><path d="M0 0C-1.6-4.6-7-8.6-7-14a7 7 0 0 1 14 0c0 5.4-5.4 9.4-7 14Z" /><circle cx="0" cy="-14" r="2.6" /></g></g><g class="map-pin map-pin--b" transform="translate(106 38)"><g><path d="M0 0C-1.6-4.6-7-8.6-7-14a7 7 0 0 1 14 0c0 5.4-5.4 9.4-7 14Z" /><circle cx="0" cy="-14" r="2.6" /></g></g></svg>`;
+let n = 0;
+export function mapArt({ compact = false } = {}) {
+  const id = `map-art-clip-${++n}`;
+  return `<span class="empty-art${compact ? " empty-art--compact" : ""}" aria-hidden="true">${SVG.replaceAll("CLIP", id)}</span>`;
+}

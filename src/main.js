@@ -1,3 +1,4 @@
+import { mapArt } from "./map-art.js";
 import * as maplibregl from "maplibre-gl";
 // MapLibre finds its worker next to its own file, which a bundled build
 // moves; ship the worker as an asset and point MapLibre at it.
@@ -27,7 +28,7 @@ const settings = {
   detail: 600,
   interval: "auto", // "auto", "custom" or metres
   customInterval: 10,
-  indexEvery: 5,
+  indexEvery: 0, // bold (index) lines: off by default
   smoothing: 1,
   labels: true,
   byHeight: false,
@@ -601,6 +602,17 @@ function autoInterval(grid) {
   return NICE_INTERVALS.find((i) => relief / i <= AUTO_TARGET_LEVELS) ?? NICE_INTERVALS.at(-1);
 }
 
+// A spacing that would trace more levels than we can draw for this area.
+function tooFine(m) {
+  return !!ui.grid && typeof m === "number" && countLevels(ui.grid.min, ui.grid.max, m) > MAX_LEVELS;
+}
+// Finest spacing (to 0.1 m) this area can draw.
+function finestInterval() {
+  let m = Math.max(0.5, Math.ceil(((ui.grid.max - ui.grid.min) / MAX_LEVELS) * 10) / 10);
+  while (tooFine(m)) m = Math.round((m + 0.1) * 10) / 10;
+  return m;
+}
+
 function effectiveInterval() {
   if (settings.interval === "auto") return ui.grid ? autoInterval(ui.grid) : null;
   if (settings.interval === "custom") return settings.customInterval;
@@ -612,6 +624,14 @@ function rebuild() {
   const grid = ui.grid;
   if (!grid) return;
   const { indexEvery } = settings;
+  // A new area can make the chosen spacing too fine: go back to Auto rather than fail.
+  let fellBack = null;
+  if (settings.interval !== "auto" && tooFine(effectiveInterval())) {
+    fellBack = effectiveInterval();
+    settings.interval = "auto";
+    intervalSelect.set("auto");
+    $("#custom-interval").hidden = true;
+  }
   const interval = effectiveInterval();
   intervalSelect.refresh();
   const notice = $("#interval-notice");
@@ -627,6 +647,10 @@ function rebuild() {
   }
   notice.hidden = n <= DENSE_LEVELS;
   if (n > DENSE_LEVELS) notice.textContent = `${n} levels: lines may crowd together. A wider spacing reads better here.`;
+  if (fellBack != null) {
+    notice.hidden = false;
+    notice.textContent = `${fellBack} m is too fine for this area's height range, so spacing is back on Auto.`;
+  }
 
   if (ui.smoothedPasses !== settings.smoothing) {
     ui.smoothed = smoothGrid(grid.values, grid.W, grid.H, settings.smoothing);
@@ -802,6 +826,7 @@ const intervalSelect = createSelect($("#interval-select"), {
     if (v === "custom") return `Custom (${settings.customInterval} m)`;
     return `${v} m`;
   },
+  disabledReason: (v) => (tooFine(v) ? "Too fine here" : ""),
   onChange: (v) => {
     settings.interval = v;
     $("#custom-interval").hidden = v !== "custom";
@@ -826,6 +851,7 @@ createSelect($("#index-select"), {
   ],
   onChange: (v) => {
     settings.indexEvery = v;
+    syncBoldWidth();
     rebuild();
   },
 });
@@ -888,8 +914,16 @@ for (const input of document.querySelectorAll("input[data-setting]")) {
 const intervalInput = $("#interval-input");
 function commitInterval() {
   const v = Number(intervalInput.value);
-  const valid = Number.isFinite(v) && v >= 0.5;
+  const fine = Number.isFinite(v) && tooFine(v);
+  const valid = Number.isFinite(v) && v >= 0.5 && !fine;
   intervalInput.setAttribute("aria-invalid", String(!valid));
+  if (fine) {
+    // Say what works instead of tracing an error.
+    const notice = $("#interval-notice");
+    notice.hidden = false;
+    notice.textContent = `This area needs at least ${finestInterval()} m between lines.`;
+    return;
+  }
   if (!valid || v === settings.customInterval) return;
   settings.customInterval = v;
   rebuild();
@@ -1303,13 +1337,11 @@ searchInput.addEventListener("keydown", (e) => {
 });
 
 /* ---------- Empty art and loading screen ---------- */
+$("#empty3d .empty-art-slot").outerHTML = mapArt();
 function noPlacesFound() {
   const el = document.createElement("div");
   el.className = "menu-empty menu-empty--art";
-  el.innerHTML = `<span class="empty-art empty-art--compact" aria-hidden="true">
-      <i class="empty-card"></i><i class="empty-card"></i><i class="empty-card"></i>
-      <span class="empty-badge"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25" /><path d="m10.25 10.25 3.25 3.25" /></svg></span>
-    </span>No places found`;
+  el.innerHTML = `${mapArt({ compact: true })}No places found`;
   return el;
 }
 
@@ -1336,3 +1368,12 @@ const MAX_WAIT_MS = 8000; // never hold the app back for slow tiles
   Promise.all([document.fonts.ready, new Promise((r) => (map.loaded() ? r() : map.once("idle", r)))]).then(finish);
   setTimeout(finish, MAX_WAIT_MS);
 }
+
+// The bold width only matters while bold lines are on.
+function syncBoldWidth() {
+  const input = document.querySelector('[data-setting="indexWidth"]');
+  const off = settings.indexEvery === 0;
+  input.disabled = off;
+  input.closest(".slider-row").classList.toggle("is-disabled", off);
+}
+syncBoldWidth();

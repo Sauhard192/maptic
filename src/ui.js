@@ -5,9 +5,11 @@ const CHEVRON = '<svg class="ui-icon select-chevron" viewBox="0 0 16 16" aria-hi
 
 /**
  * Dropdown. `options` is [{ value, label }]; `format(value)` gives the
- * trigger text (defaults to the option's label). Returns { set(value), refresh() }.
+ * trigger text (defaults to the option's label). `disabledReason(value)`
+ * returns why an option can't be picked right now (it shows greyed out with
+ * that reason), or nothing. Returns { set(value), refresh() }.
  */
-export function createSelect(root, { label, options, value, onChange, format }) {
+export function createSelect(root, { label, options, value, onChange, format, disabledReason = () => "" }) {
   let current = value;
   const trigger = document.createElement("button");
   trigger.type = "button";
@@ -37,16 +39,27 @@ export function createSelect(root, { label, options, value, onChange, format }) 
         el.setAttribute("role", "option");
         el.setAttribute("aria-selected", String(o.value === current));
         el.classList.toggle("is-active", i === active);
-        el.innerHTML = `<span></span>${o.value === current ? CHECK : ""}`;
+        const reason = disabledReason(o.value);
+        el.innerHTML = `<span></span>${o.value === current ? CHECK : reason ? '<small class="select-option-note"></small>' : ""}`;
         el.firstChild.textContent = o.label;
+        if (reason) {
+          el.setAttribute("aria-disabled", "true");
+          el.classList.add("is-disabled");
+          if (o.value !== current) el.lastChild.textContent = reason;
+          return el;
+        }
         el.addEventListener("pointerenter", () => setActive(i));
         el.addEventListener("click", () => choose(o.value));
         return el;
       }),
     );
   };
-  const setActive = (i) => {
-    active = (i + options.length) % options.length;
+  // Moves the highlight, stepping over options that can't be picked.
+  const setActive = (i, step = 1) => {
+    const n = options.length;
+    let k = (i + n) % n;
+    for (let tries = 0; tries < n && disabledReason(options[k].value); tries++) k = (k + step + n) % n;
+    active = k;
     [...menu.children].forEach((el, j) => el.classList.toggle("is-active", j === active));
     menu.children[active]?.scrollIntoView({ block: "nearest" });
   };
@@ -72,6 +85,7 @@ export function createSelect(root, { label, options, value, onChange, format }) 
     trigger.setAttribute("aria-expanded", "false");
   };
   const choose = (v) => {
+    if (disabledReason(v)) return;
     close();
     trigger.focus();
     if (v === current) return;
@@ -86,8 +100,8 @@ export function createSelect(root, { label, options, value, onChange, format }) 
       if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); open(); }
       return;
     }
-    if (e.key === "ArrowDown") { e.preventDefault(); setActive(active + 1); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive(active + 1, 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1, -1); }
     else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(options[active].value); }
     else if (e.key === "Escape" || e.key === "Tab") close();
   });

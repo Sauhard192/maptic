@@ -476,6 +476,9 @@ button:focus-visible, input:focus-visible {
 }
 .select-option.is-active { background: var(--surface-control); }
 .select-option[aria-selected="true"] { font-weight: var(--font-weight-medium); }
+/* Can't be picked right now (e.g. spacing too fine for the area): greyed, with the reason. */
+.select-option.is-disabled { color: var(--text-disabled, var(--text-secondary)); opacity: 0.55; cursor: not-allowed; }
+.select-option-note { font-size: var(--text-caption-size); font-weight: var(--font-weight-regular); white-space: nowrap; }
 .select-option .ui-icon { width: var(--icon-size-tab); height: var(--icon-size-tab); }
 @media (pointer: coarse) {
   .select-option { min-height: var(--control-height-touch); }
@@ -965,6 +968,7 @@ body.is-resizing :is(#map, .scene3d) { pointer-events: none; }
   color: var(--text-secondary);
 }
 .stage-empty[hidden] { display: none; }
+.stage-empty .empty-art { font-size: var(--font-size-20, 20px); margin-bottom: var(--space-4); }
 .stage-empty p { margin: 0; max-width: 300px; line-height: var(--line-height-body); }
 .stage-empty-title { color: var(--text-primary); font-weight: var(--font-weight-semibold); font-size: var(--font-size-16); }
 .stage-empty .ui-button { margin-top: var(--space-3); }
@@ -1028,76 +1032,37 @@ body.is-resizing :is(#map, .scene3d) { pointer-events: none; }
   font-size: var(--font-size-16);
 }
 .empty-art--compact { font-size: var(--font-size-12); margin-bottom: var(--space-2); }
-.empty-card {
-  --fan-x: 0em;
-  --fan-turn: 0deg;
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 3em;
-  height: 3.75em;
-  border-radius: var(--radius-control);
-  background: var(--surface-panel);
-  box-shadow: 0 0 0 var(--border-width-default) var(--alpha-shadow), var(--shadow-control);
-  transform: translate(-50%, -50%) translateX(var(--fan-x)) rotate(var(--fan-turn));
-  animation: empty-fan var(--duration-settle) var(--ease-settle) both;
+.map-art { display: block; width: 100%; height: 100%; overflow: visible; }
+.map-shadow { fill: var(--neutral-300); opacity: 0.7; }
+.map-panel { fill: var(--surface-panel); stroke: var(--border-hover); stroke-width: 1.25; stroke-linejoin: round; }
+.map-panel--shade { fill: var(--neutral-100); }
+.map-contours { fill: none; stroke: var(--border-default); stroke-width: 1; }
+.map-route { fill: none; stroke: var(--text-secondary); stroke-width: 1.25; stroke-dasharray: 3 3; stroke-linecap: round; }
+.map-x { fill: none; stroke: var(--text-primary); stroke-width: 1.5; stroke-linecap: round; }
+.map-pin path { fill: var(--brand-500); }
+.map-pin circle { fill: var(--surface-panel); }
+/* The map unfolds, then the pins drop in, one after the other. */
+.map-sheet {
+  transform-box: view-box;
+  transform-origin: 68px 44px;
+  animation: map-unfold var(--duration-settle) var(--ease-settle) both;
 }
-/* A tiny map (contour rings) and a caption line. */
-.empty-card::before,
-.empty-card::after {
-  content: "";
-  position: absolute;
-  left: 0.3em;
+@keyframes map-unfold {
+  from { transform: scaleX(0.55); }
 }
-.empty-card::before {
-  top: 0.3em;
-  right: 0.3em;
-  height: 2.3em;
-  border-radius: var(--radius-small);
-  background:
-    repeating-radial-gradient(ellipse 120% 100% at 62% 58%, transparent 0 0.24em, var(--border-hover) 0.24em 0.3em),
-    var(--surface-hover);
+.map-pin > g {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: pin-drop var(--duration-settle) var(--ease-settle) calc(var(--delay-enter-step) * 2) both;
 }
-.empty-card:nth-child(1)::before { background-position: -0.4em 0.2em; }
-.empty-card:nth-child(3)::before { background-position: 0.5em -0.3em; }
-.empty-card::after {
-  bottom: 0.45em;
-  width: 1.4em;
-  height: 0.25em;
-  border-radius: var(--radius-pill);
-  background: var(--surface-hover);
+.map-pin--b > g { animation-delay: calc(var(--delay-enter-step) * 3); }
+@keyframes pin-drop {
+  from { transform: translateY(-8px) scale(0.6); opacity: 0; }
 }
-.empty-card:nth-child(1) { --fan-x: -1.5em; --fan-turn: -16deg; }
-.empty-card:nth-child(2) { z-index: 1; transform: translate(-50%, -56%); animation: none; }
-.empty-card:nth-child(3) { --fan-x: 1.5em; --fan-turn: 16deg; }
-@keyframes empty-fan {
-  from { transform: translate(-50%, -50%); }
-}
-.empty-badge {
-  position: absolute;
-  z-index: 2;
-  right: 1.1em;
-  bottom: -0.15em;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2em;
-  height: 2em;
-  border: 0.1875em solid var(--surface-panel);
-  border-radius: var(--radius-round);
-  background: var(--brand-100);
-  color: var(--brand-500);
-  box-shadow: var(--shadow-control);
-  animation: empty-pop var(--duration-settle) var(--ease-settle) var(--delay-enter-step) both;
-}
-.empty-badge .ui-icon { width: var(--icon-size-empty); height: var(--icon-size-empty); }
-@keyframes empty-pop {
-  from { transform: scale(0); }
-}
-/* While the loading screen covers the page, hold the fan-out so it plays where it can be seen. */
-body:has(.loading-screen) :is(.empty-card, .empty-badge) { animation-play-state: paused; }
+/* While the loading screen covers the page, hold the animation so it plays where it can be seen. */
+body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  .empty-card, .empty-badge { animation: none; }
+  .map-sheet, .map-pin > g { animation: none; }
 }
 /* Search with no matches */
 .menu-empty--art { padding: var(--space-4) var(--space-3) var(--space-3); text-align: center; }
@@ -1151,3 +1116,7 @@ body:has(.loading-screen) :is(.empty-card, .empty-badge) { animation-play-state:
   from { transform: scaleX(0); }
   to { transform: scaleX(1); }
 }
+
+/* A setting that doesn't apply right now (e.g. bold width with bold lines off). */
+.slider-row.is-disabled { opacity: 0.45; }
+.slider-row.is-disabled .control-slider { cursor: not-allowed; }
