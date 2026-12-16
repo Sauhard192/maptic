@@ -2236,3 +2236,13 @@ commitHistory(); // the starting point for undo
 
 // Scrolling panels get overlay scrollbars that don't take content width.
 for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverlayScrollbar(el);
+
+// Phones: a shorter search hint that fits the narrow field.
+{
+  const input = $("#search-input");
+  const full = input.placeholder;
+  const phone = matchMedia("(max-width: 480px)");
+  const sync = () => { input.placeholder = phone.matches ? "Place or coordinates" : full; };
+  phone.addEventListener("change", sync);
+  sync();
+}
