@@ -41,7 +41,20 @@ export function createView3D(container) {
   const lineMat = new LineMaterial({ color: 0xffffff, linewidth: 1, vertexColors: true });
   // Ridgelines are sized in scene units, so near lines draw thicker than far ones.
   const ridgeMat = new LineMaterial({ color: 0xffffff, linewidth: 0.3, vertexColors: true, worldUnits: true });
-  const RIDGE_WIDTH = 0.28; // scene units per px of the Line width setting
+  // Ridgeline width: opts.ridgeWidth is in pixels at the middle of the view.
+  // With ridgePerspective on, widths are in scene units, so lines nearer the
+  // camera draw thicker and farther ones thinner around that middle width.
+  function applyRidgeWidth() {
+    ridgeMat.worldUnits = opts.ridgePerspective;
+    if (!opts.ridgePerspective) {
+      ridgeMat.linewidth = opts.ridgeWidth;
+      return;
+    }
+    const h = container.clientHeight || 1;
+    const dist = camera.position.distanceTo(controls.target);
+    const unitsPerPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / h;
+    ridgeMat.linewidth = opts.ridgeWidth * unitsPerPx;
+  }
   const indexMat = new LineMaterial({ color: 0xffffff, linewidth: 2, vertexColors: true });
   const surfaceMat = new THREE.MeshBasicMaterial({
     color: 0x000000,
@@ -79,6 +92,8 @@ export function createView3D(container) {
     lineStyle: "contours", // "contours" | "ridges" (parallel profile lines)
     ridgeCount: 90, // ridgelines across the area
     ridgeAngle: 45, // their direction, in degrees from east
+    ridgeWidth: 1.5, // px at the middle of the view
+    ridgePerspective: true, // thicker up close
     edgeFade: 0, // 0 = off; else the share of the area (from each edge) where lines dissolve
   };
   // Options that change the lines themselves (the rest only restyle them).
@@ -150,30 +165,49 @@ export function createView3D(container) {
     const half = (Math.abs(nx) * (W - 1) + Math.abs(ny) * (H - 1)) / 2;
     const reach = (Math.abs(dx) * (W - 1) + Math.abs(dy) * (H - 1)) / 2;
     const count = opts.ridgeCount;
-    const step = Math.max(0.5, Math.max(W, H) / 500); // sample spacing along a slice
+    const step = Math.max(0.35, Math.max(W, H) / 900); // fine sampling along a slice
     const c = new THREE.Color();
     const inside = (gx, gy) => gx >= 0 && gy >= 0 && gx <= W - 1 && gy <= H - 1;
     const fade = makeFade(W, H);
+    // Heights along a line are smoothed with a binomial kernel, so profiles
+    // read as smooth curves rather than the grid's small kinks.
+    const KERNEL = [1, 8, 28, 56, 70, 56, 28, 8, 1].map((w) => w / 256);
+    const R = (KERNEL.length - 1) / 2;
+    const flush = (run, seed) => {
+      if (run.length < 2) return;
+      const n = run.length;
+      const smooth = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        let sum = 0;
+        for (let k = -R; k <= R; k++) sum += run[Math.min(n - 1, Math.max(0, i + k))].e * KERNEL[k + R];
+        smooth[i] = sum;
+      }
+      for (let i = 1; i < n; i++) {
+        const a = run[i - 1];
+        const b = run[i];
+        if (fade && !fade((a.gx + b.gx) / 2, (a.gy + b.gy) / 2, (a.u + b.u) / 2, seed)) continue;
+        set.pos.push(X(a.gx), Y(smooth[i - 1]), Z(a.gy), X(b.gx), Y(smooth[i]), Z(b.gy));
+        const ca = c.set(style.byHeight ? style.colorFor(smooth[i - 1]) : style.color);
+        set.col.push(ca.r, ca.g, ca.b);
+        const cb = c.set(style.byHeight ? style.colorFor(smooth[i]) : style.color);
+        set.col.push(cb.r, cb.g, cb.b);
+      }
+    };
     for (let k = 0; k < count; k++) {
       const seed = phase(k);
       const t = -half + ((k + 0.5) / count) * 2 * half;
-      let prev = null;
+      let run = [];
       for (let u = -reach; u <= reach + step; u += step) {
         const gx = cx + nx * t + dx * u;
         const gy = cy + ny * t + dy * u;
-        if (!inside(gx, gy)) { prev = null; continue; }
-        const e = height(gx, gy);
-        const p = [X(gx), Y(e), Z(gy), e];
-        const keep = !fade || fade(gx - (dx * step) / 2, gy - (dy * step) / 2, u - step / 2, seed);
-        if (prev && keep) {
-          set.pos.push(prev[0], prev[1], prev[2], p[0], p[1], p[2]);
-          const ca = c.set(style.byHeight ? style.colorFor(prev[3]) : style.color);
-          set.col.push(ca.r, ca.g, ca.b);
-          const cb = c.set(style.byHeight ? style.colorFor(e) : style.color);
-          set.col.push(cb.r, cb.g, cb.b);
+        if (!inside(gx, gy)) {
+          flush(run, seed);
+          run = [];
+          continue;
         }
-        prev = p;
+        run.push({ gx, gy, u, e: height(gx, gy) });
       }
+      flush(run, seed);
     }
   }
 
@@ -277,7 +311,6 @@ export function createView3D(container) {
 
   function applyStyle() {
     lineMat.linewidth = style.width;
-    ridgeMat.linewidth = style.width * RIDGE_WIDTH;
     indexMat.linewidth = style.indexWidth;
     // Colours are per vertex (to allow colour by height), so rebuild.
     if (data) dirty = true;
@@ -290,6 +323,7 @@ export function createView3D(container) {
     peakLayer.style.setProperty("--peak-ink", ink);
     peakLayer.style.setProperty("--peak-halo", halo);
     surfaceMat.color.set(opts.background);
+    applyRidgeWidth();
     terrain.scale.y = opts.exaggeration;
     if (surface) surface.visible = opts.hideHidden;
     controls.autoRotate = opts.spin;
@@ -314,7 +348,11 @@ export function createView3D(container) {
     controls.update();
     if (roll) camera.rotateZ(rad(roll));
   }
-  controls.addEventListener("change", () => { for (const fn of cameraListeners) fn(); });
+  // Zooming keeps the ridgeline width you set at the middle of the view.
+  controls.addEventListener("change", () => {
+    applyRidgeWidth();
+    for (const fn of cameraListeners) fn();
+  });
 
   function getCamera() {
     sph.setFromVector3(offset.copy(camera.position).sub(controls.target));
@@ -419,6 +457,7 @@ export function createView3D(container) {
     lineMat.resolution.set(w, h);
     indexMat.resolution.set(w, h);
     ridgeMat.resolution.set(w, h);
+    applyRidgeWidth();
     // Setting the size clears the canvas; draw now rather than next frame,
     // so it never shows blank while the panel is being resized.
     if (visible) {

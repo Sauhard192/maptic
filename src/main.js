@@ -950,6 +950,8 @@ const settings3d = {
   lineStyle: "contours",
   ridgeCount: 90,
   ridgeAngle: 45,
+  ridgeWidth: 1.5,
+  ridgePerspective: true,
   edgeFade: 0,
 };
 
@@ -1041,6 +1043,10 @@ for (const input of document.querySelectorAll("input[data-setting3d]")) {
       setSlider(input);
       const v = settings3d.edgeFade;
       $("#edgeFade-value").textContent = v === 0 ? "Off" : v <= 0.2 ? "Subtle" : v <= 0.4 ? "Medium" : "Strong";
+    }
+    if (key === "ridgeWidth") {
+      setSlider(input);
+      $("#ridgeWidth-value").textContent = `${settings3d.ridgeWidth} px`;
     }
     if (key === "ridgeCount" || key === "ridgeAngle") {
       setSlider(input);

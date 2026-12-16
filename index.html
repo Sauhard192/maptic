@@ -295,6 +295,17 @@
               <input class="control-slider" type="range" min="20" max="240" step="5" value="90" data-setting3d="ridgeCount" />
             </label>
             <label class="slider-row">
+              <span class="field-label"><span>Width</span><span class="field-value" id="ridgeWidth-value">1.5 px</span></span>
+              <input class="control-slider" type="range" min="0.25" max="8" step="0.25" value="1.5" data-setting3d="ridgeWidth" />
+            </label>
+            <label class="switch-label">
+              <span class="field-label">
+                <span>Thicker up close</span>
+                <button type="button" class="info" aria-label="About perspective width" data-tip="Lines nearer the camera draw thicker and farther ones thinner, like the lines are drawn on the land. Off keeps every line the same width."></button>
+              </span>
+              <input type="checkbox" data-setting3d="ridgePerspective" checked />
+            </label>
+            <label class="slider-row">
               <span class="field-label"><span>Direction</span><span class="field-value" id="ridgeAngle-value">45°</span></span>
               <input class="control-slider" type="range" min="0" max="175" step="5" value="45" data-setting3d="ridgeAngle" />
             </label>
