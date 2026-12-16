@@ -48,12 +48,14 @@ export function createView3D(container) {
     ridgeMat.worldUnits = opts.ridgePerspective;
     if (!opts.ridgePerspective) {
       ridgeMat.linewidth = opts.ridgeWidth;
+      updateSurfacePush();
       return;
     }
     const h = container.clientHeight || 1;
     const dist = camera.position.distanceTo(controls.target);
     const unitsPerPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / h;
     ridgeMat.linewidth = opts.ridgeWidth * unitsPerPx;
+    updateSurfacePush();
   }
   const indexMat = new LineMaterial({ color: 0xffffff, linewidth: 2, vertexColors: true });
   const surfaceMat = new THREE.MeshBasicMaterial({
@@ -63,6 +65,40 @@ export function createView3D(container) {
     polygonOffsetFactor: 2,
     polygonOffsetUnits: 2,
   });
+  // Lines are flat ribbons drawn at the land's height; on slopes part of a
+  // thick ribbon would fall behind the surface and get bitten off. So the
+  // surface is pushed away from the camera by about half the widest line:
+  // a fixed amount in scene units plus an amount in screen pixels.
+  const push = {
+    uPushWorld: { value: 0 },
+    uPushPx: { value: 1 },
+    uPxScale: { value: 0.01 }, // scene units per px, per unit of distance
+  };
+  surfaceMat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, push);
+    shader.vertexShader =
+      "uniform float uPushWorld;\nuniform float uPushPx;\nuniform float uPxScale;\n" +
+      shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
+        float pushBy = uPushWorld + uPushPx * ( -mvPosition.z ) * uPxScale;
+        mvPosition.xyz += normalize( mvPosition.xyz ) * pushBy;
+        gl_Position = projectionMatrix * mvPosition;`,
+      );
+  };
+  function updateSurfacePush() {
+    const h = container.clientHeight || 1;
+    push.uPxScale.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / h;
+    const MARGIN_PX = 0.75;
+    if (opts.lineStyle === "ridges" && opts.ridgePerspective) {
+      push.uPushWorld.value = ridgeMat.linewidth * 0.6;
+      push.uPushPx.value = MARGIN_PX;
+    } else {
+      const widest = opts.lineStyle === "ridges" ? opts.ridgeWidth : Math.max(style.width, style.indexWidth);
+      push.uPushWorld.value = 0;
+      push.uPushPx.value = widest * 0.6 + MARGIN_PX;
+    }
+  }
 
   let data = null;
   let dirty = false;
@@ -312,6 +348,7 @@ export function createView3D(container) {
   function applyStyle() {
     lineMat.linewidth = style.width;
     indexMat.linewidth = style.indexWidth;
+    updateSurfacePush();
     // Colours are per vertex (to allow colour by height), so rebuild.
     if (data) dirty = true;
     if (visible && dirty) build();
