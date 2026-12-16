@@ -1533,7 +1533,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 
 /* Pin editor on the map */
 .pin-editor {
-  position: fixed; z-index: 40; width: 232px; padding: var(--space-2);
+  position: fixed; z-index: var(--z-index-toast); width: 232px; padding: var(--space-2);
   border-radius: var(--radius-card); background: var(--surface-panel);
   box-shadow: 0 6px 24px rgb(16 19 24 / 0.16), 0 0 0 1px rgb(16 19 24 / 0.06);
   animation: menu-in var(--duration-enter) var(--ease-enter);
@@ -1585,4 +1585,4 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .export-frame-option i.is-view { border-style: dashed; }
 
 /* Popovers on the map and 3D view open above the side panel. */
-.stage-tools, .scene3d-tools { z-index: 20; }
+.stage-tools, .scene3d-tools { z-index: var(--z-index-raised); } /* above the panel, below the loading screen */
