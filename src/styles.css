@@ -1392,3 +1392,8 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .app[data-view="3d"][data-line-style="dither"] :is(.slider-row:has([data-setting="width"]), .slider-row:has([data-setting="indexWidth"]), .switch-label:has([data-setting3d="hideHidden"])) { display: none; }
 .app[data-view="3d"][data-line-style="dither"] .contour-slot .contour-only { display: none; }
 .style-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Logo: the stacked-ridge mark before the wordmark. */
+.logo { display: inline-flex; align-items: center; gap: var(--space-2); }
+.logo-mark { width: 24px; height: 24px; flex: none; }
+.status[hidden] { display: none; }

@@ -196,6 +196,7 @@ function setStatus(text, state = "idle") {
   const el = $("#status");
   el.dataset.state = state;
   el.lastElementChild.textContent = text;
+  el.hidden = !text;
 }
 
 /* ---------- Area selection ---------- */
@@ -377,7 +378,7 @@ $("#clear-area").addEventListener("click", () => {
   applyPeaks();
   $("#export-btn").disabled = true;
   $("#interval-notice").hidden = true;
-  setStatus("Draw an area to start");
+  setStatus("");
 });
 
 /* ---------- Elevation + contours ---------- */
@@ -1621,36 +1622,40 @@ syncBoldWidth();
    Real renders of one simple scene (two hills and a saddle) in each line
    style, made with the 3D view itself the first time 3D opens. */
 function renderStyleThumbs(createView3D) {
-  const W = 120;
-  const H = 90;
+  // One smooth hill, few lines, heavier strokes: each style reads at a glance.
+  const W = 96;
+  const H = 72;
   const values = new Float32Array(W * H);
-  const hill = (x, y, cx, cy, r, h) => h * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * r * r));
   let min = Infinity;
   let max = -Infinity;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const v = 200 + hill(x, y, 48, 50, 17, 900) + hill(x, y, 84, 36, 12, 560) + hill(x, y, 30, 22, 14, 260);
+      const v = 100 + 900 * Math.exp(-((x - 48) ** 2 + ((y - 38) * 1.15) ** 2) / (2 * 15 * 15));
       values[y * W + x] = v;
       min = Math.min(min, v);
       max = Math.max(max, v);
     }
   }
   const grid = { W, H, min, max, values };
-  const interval = 60;
-  const levels = traceContours(values, W, H, interval).map((t) => ({ ...t, index: false }));
+  const levels = traceContours(values, W, H, 125).filter((t) => t.level >= 300).map((t) => ({ ...t, index: false }));
   const box = Object.assign(document.createElement("div"), { className: "thumb-stage" });
   document.body.append(box);
   const view = createView3D(box);
+  const ink = "#2b2f36";
   try {
-    view.setStyle({ color: "#3a3f4a", byHeight: false, width: 1, indexWidth: 1, colorFor: () => "#3a3f4a" });
-    view.setOptions({ background: "#ffffff", exaggeration: 1.6, hideHidden: true, ridgeCount: 30, ridgeWidth: 1, ridgePerspective: false, ridgeAngle: 0, edgeFade: 0.7 });
+    view.setStyle({ color: ink, byHeight: false, width: 1.6, indexWidth: 1.6, colorFor: () => ink });
+    view.setOptions({
+      background: "#ffffff", exaggeration: 1.4, hideHidden: true, edgeFade: 0,
+      ridgeCount: 13, ridgeWidth: 1.6, ridgePerspective: false, ridgeAngle: 0,
+      ditherSize: 2.5, ditherLight: 300, ditherContrast: 1.9,
+    });
     view.setData({ grid, values, levels, cellMetres: 40 }, { newArea: true });
     view.show();
-    // The whole scene inside the card with a margin; its edges dissolve
-    // (edge fade) so nothing looks cut off by the card.
-    view.setCamera({ tilt: 30, turn: 0, zoom: 1 });
+    // Contours keep only the upper rings, so they sit closer.
+    const zoom = { contours: 1.45, ridges: 1.05, dither: 1.1 };
     for (const style of ["contours", "ridges", "dither"]) {
       view.setOptions({ lineStyle: style });
+      view.setCamera({ tilt: 32, turn: 0, zoom: zoom[style] });
       const img = document.querySelector(`[data-thumb="${style}"]`);
       if (img) img.src = view.snapshot(2);
     }
