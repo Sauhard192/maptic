@@ -39,7 +39,7 @@ const settings = {
   indexWidth: 2.25,
   basemap: "muted",
   hillshade: false,
-  peaks: false,
+  peaks: true,
   peakNames: true,
   peakHeights: true,
   peakMin: null, // metres; null = lowest in the area
@@ -201,11 +201,17 @@ function peakIcon() {
 }
 
 /* ---------- Status ---------- */
+// A short note at the bottom of the map: notes fade on their own, errors
+// and progress stay until the next one.
+let statusTimer = 0;
 function setStatus(text, state = "idle") {
   const el = $("#status");
+  clearTimeout(statusTimer);
   el.dataset.state = state;
   el.lastElementChild.textContent = text;
-  el.hidden = !text;
+  // Working notes yield to the loader when it's up; others fade after a moment.
+  el.hidden = !text || (state === "busy" && !$("#loader").hidden);
+  if (text && (state === "ready" || state === "idle")) statusTimer = setTimeout(() => { el.hidden = true; }, 2500);
 }
 
 /* ---------- Area selection ---------- */
@@ -478,12 +484,8 @@ async function loadPeaks() {
   ui.peaksAbort?.abort();
   const abort = (ui.peaksAbort = new AbortController());
   applyPeaks(); // show the options with "Finding peaks…" right away
-  const ownLoader = $("#loader").hidden;
-  if (ownLoader) showLoader("Finding peaks", "Looking up named peaks…", 0.4);
-  else {
-    $("#loader-title").textContent = "Finding peaks";
-    updateLoader("Looking up named peaks…", 0.95);
-  }
+  // Quietly: the Peaks section says "Finding peaks…"; a contour build in
+  // progress keeps its own loader text.
   try {
     let list = [];
     let source = "osm";
@@ -511,8 +513,6 @@ async function loadPeaks() {
     const retry = Object.assign(document.createElement("button"), { type: "button", className: "link-button", textContent: "Try again" });
     retry.addEventListener("click", () => { ui.peaksFailed = null; applyPeaks(); loadPeaks(); });
     $("#peak-count").replaceChildren("Peaks couldn't be loaded. ", retry);
-  } finally {
-    if (ownLoader && ui.peaksAbort === abort) hideLoader();
   }
 }
 
@@ -1130,18 +1130,11 @@ const ASPECTS = [
 // One setter for the panel dropdown and the Export menu's frame picker.
 function setExportAspect(v) {
   settings3d.exportAspect = v;
-  aspectSelect.set(v);
   view3d?.setOptions({ exportAspect: v });
   syncExportFrame();
   syncResets();
   saveState();
 }
-const aspectSelect = createSelect($("#aspect-select"), {
-  label: "aspect-label",
-  value: settings3d.exportAspect,
-  options: ASPECTS,
-  onChange: setExportAspect,
-});
 // The same choices as small shapes: in the Export menu and in the 3D view's corner.
 const frameGrids = [$("#export-frame-grid"), $("#frame-panel-grid")];
 for (const frameGrid of frameGrids) for (const o of ASPECTS) {
@@ -1409,6 +1402,11 @@ document.addEventListener("keydown", (e) => {
 
 // Map | 3D split: drag the handle between the panels (up/down on phones).
 const stageEl = $(".stage");
+// Toolbar labels show whenever the map is wide enough, in either tab.
+new ResizeObserver(() => {
+  $(".stage-tools").classList.toggle("is-compact", $("#map").clientWidth < 560);
+}).observe($("#map"));
+
 const splitHandle = $("#split-handle");
 const SPLIT_KEY = "maptic:split";
 const phoneQuery = window.matchMedia("(max-width: 760px)");
@@ -1903,7 +1901,10 @@ const RESET_ICON = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true">
 const options = []; // { btn, isDefault, reset, key?, obj?, set? }
 const same = (a, b) => String(a) === String(b);
 function addOption(row, name, { isDefault, reset, key, obj, set }) {
-  if (!row) return;
+  if (!row) {
+    options.push({ btn: null, isDefault, reset, key, obj, set }); // restored and reset, no button
+    return;
+  }
   const label = row.querySelector(".field-label") ?? row;
   const after = label.querySelector(".info") ?? label.firstElementChild;
   const btn = document.createElement("button");
@@ -1923,10 +1924,11 @@ function addOption(row, name, { isDefault, reset, key, obj, set }) {
   options.push({ btn, isDefault, reset, key, obj, set });
 }
 function syncResets() {
-  for (const o of options) o.btn.hidden = o.isDefault();
+  for (const o of options) if (o.btn) o.btn.hidden = o.isDefault();
 }
 const rowOf = (el) => el.closest(".field, .slider-row, .switch-label");
 const nameOf = (row) => {
+  if (!row) return "option";
   const el = row?.querySelector(".field-label > span:first-child") ?? row?.querySelector(":scope > span:first-child");
   return (el?.textContent ?? "option").trim().toLowerCase();
 };
@@ -1950,9 +1952,8 @@ for (const [attr, obj, defs] of [["setting", settings, DEFAULTS], ["setting3d", 
     keyedOption(rowOf(group), obj, defs, group.dataset[attr], (v) => group.querySelector(`[data-value="${v}"]`)?.click());
   }
 }
-keyedOption(rowOf($("#aspect-select")), settings3d, DEFAULTS3D, "exportAspect", (v) => {
+keyedOption(null, settings3d, DEFAULTS3D, "exportAspect", (v) => {
   settings3d.exportAspect = v;
-  aspectSelect.set(v);
   view3d?.setOptions({ exportAspect: v });
   syncExportFrame();
 });
@@ -2453,4 +2454,14 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const sync = () => { input.placeholder = phone.matches ? "Place or coordinates" : full; };
   phone.addEventListener("change", sync);
   sync();
+}
+
+// Help and shortcuts: a popover from the top bar.
+{
+  const btn = $("#help-btn");
+  const panel = $("#help-panel");
+  const set = (open) => { panel.hidden = !open; btn.setAttribute("aria-expanded", String(open)); };
+  btn.addEventListener("click", () => set(panel.hidden));
+  document.addEventListener("pointerdown", (e) => { if (!panel.hidden && !e.target.closest(".help-wrap")) set(false); });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) set(false); });
 }

@@ -951,7 +951,27 @@ export function createView3D(container) {
     const radius = Math.hypot(extent.x, extent.z, halfY);
     const vHalf = rad(camera.fov / 2);
     const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
-    const dist = (radius / Math.sin(Math.min(vHalf, hHalf))) * 0.8;
+    let dist = (radius / Math.sin(Math.min(vHalf, hHalf))) * 0.8;
+    // Tighten to the area's box as seen from the corner view: the sphere
+    // leaves a lot of empty space, most in narrow views.
+    {
+      const [tilt, turn] = VIEWS.corner;
+      const corners = [];
+      for (const x of [-extent.x, extent.x]) for (const z of [-extent.z, extent.z]) for (const y of [0, halfY * 2]) corners.push(new THREE.Vector3(x, y, z));
+      const fit = new THREE.Spherical();
+      for (let i = 0; i < 4; i++) {
+        fit.set(dist, rad(90 - tilt), rad(turn));
+        camera.position.copy(controls.target).add(offset.setFromSpherical(fit));
+        camera.lookAt(controls.target);
+        camera.updateMatrixWorld();
+        let m = 0;
+        for (const c of corners) {
+          const p = c.clone().project(camera);
+          m = Math.max(m, Math.abs(p.x), Math.abs(p.y));
+        }
+        dist *= m / 0.86; // the box fills about 86% of the view's shorter side
+      }
+    }
     frameK = dist * Math.tan(vHalf);
     if (kept) {
       setCamera(kept);

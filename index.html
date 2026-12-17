@@ -34,7 +34,35 @@
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l3 3-3 3M13.5 6h-7a4 4 0 0 0 0 8H9" /></svg>
             </button>
           </div>
-          <span class="status" id="status" data-state="idle" hidden><i></i><span></span></span>
+          <div class="help-wrap">
+            <button type="button" class="ui-button ui-button--tertiary icon-button" id="help-btn" aria-label="Help and shortcuts" aria-expanded="false" aria-controls="help-panel" data-tip="Help and shortcuts">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M6.25 6.25a1.75 1.75 0 1 1 2.5 1.6c-.5.25-.75.6-.75 1.15v.25" /><circle cx="8" cy="11.25" r=".4" /></svg>
+            </button>
+            <div class="help-panel" id="help-panel" role="dialog" aria-label="Help and shortcuts" hidden>
+              <p class="help-title">Getting around</p>
+              <dl class="help-list">
+                <dt>Pick an area</dt><dd>Draw an area, or use what's on screen</dd>
+                <dt>Search</dt><dd>A place name, coordinates or a Google Maps link</dd>
+                <dt>Add a pin</dt><dd>Pin tool, then click the map; drag to move</dd>
+              </dl>
+              <p class="help-title">3D view</p>
+              <dl class="help-list">
+                <dt>Drag</dt><dd>Turn and tilt</dd>
+                <dt>Right-drag</dt><dd>Move</dd>
+                <dt>Scroll or pinch</dt><dd>Zoom</dd>
+                <dt>Double-tap a pin</dt><dd>Go there; again for ground level</dd>
+                <dt>Double-tap the view</dt><dd>Back up from the ground</dd>
+                <dt>Hold <kbd>⌥</kbd></dt><dd>Fine control while dragging or scrolling</dd>
+              </dl>
+              <p class="help-title">Keys</p>
+              <dl class="help-list">
+                <dt><kbd>⌘</kbd><kbd>Z</kbd> · <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Z</kbd></dt><dd>Undo · redo</dd>
+                <dt><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Turn and tilt the 3D view (<kbd>⇧</kbd> bigger, <kbd>⌥</kbd> finer)</dd>
+                <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom the 3D view</dd>
+                <dt><kbd>Esc</kbd></dt><dd>Cancel drawing, close a menu</dd>
+              </dl>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -120,7 +148,7 @@
           </button>
         </div>
         <div class="area-tip" id="area-tip" role="status" hidden>Contours from this area</div>
-        <div class="split-handle view3d-only" id="split-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize map and 3D view" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
+        <div class="split-handle view3d-only" id="split-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize map and 3D view" data-tip="Drag to resize" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
         <div class="stage-tools">
           <button class="ui-button ui-button--secondary tool-button" id="draw-btn" aria-pressed="false" aria-label="Draw an area" data-tip="Drag a rectangle on the map">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="2 1.5" /></svg>
@@ -134,12 +162,12 @@
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.6 4.5-8a4.5 4.5 0 0 0-9 0c0 3.4 4.5 8 4.5 8Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
           </button>
           <button class="ui-button ui-button--secondary icon-button" id="clear-area" aria-label="Start over" data-tip="Start over: clear the area and its contours" hidden>
-            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 8a5.25 5.25 0 1 0 1.6-3.8M2.75 2.25v3h3" /></svg>
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6.5 4.5V3a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v1.5M4 4.5l.6 8.6a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.6M6.75 7v4.5M9.25 7v4.5" /></svg>
           </button>
           <div class="menu-wrap export-wrap">
             <button class="ui-button ui-button--primary export-button" id="export-btn" aria-haspopup="menu" aria-expanded="false" disabled>
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
-              Export
+              <span>Export<span class="map-only"> map</span><span class="view3d-only"> 3D</span></span>
             </button>
             <div class="menu export-menu" id="export-menu" role="menu" hidden>
               <div class="export-name">
@@ -157,6 +185,7 @@
             </div>
           </div>
         </div>
+        <div class="status" id="status" data-state="idle" role="status" aria-live="polite" hidden><i></i><span></span></div>
         <div class="loader" id="loader" role="status" aria-live="polite" hidden>
           <span class="spinner" aria-hidden="true"></span>
           <div class="loader-body">
@@ -184,7 +213,6 @@
           <div class="field">
             <div class="field-label">
               <span id="linestyle-label">Lines</span>
-              <button type="button" class="info" aria-label="About line styles" data-tip="Contours join points of equal height. Ridgelines cut the land into parallel slices and draw each slice's profile, like a ridgeline poster."></button>
             </div>
             <div class="style-cards" role="group" aria-labelledby="linestyle-label" data-setting3d="lineStyle">
               <button class="style-card" data-value="contours" aria-pressed="true">
@@ -201,7 +229,7 @@
               </button>
             </div>
           </div>
-          <div class="contour-slot" id="contour-slot"></div>
+          <div class="contour-slot" id="contour-slot"><p class="helper shared-note">Contour settings are shared with the map.</p></div>
           <div class="stack" id="dither-options" hidden>
             <div class="field">
               <div class="field-label">
@@ -213,7 +241,6 @@
             <label class="slider-row">
               <span class="field-label">
                 <span>Pattern size</span>
-                <button type="button" class="info" aria-label="About pattern size" data-tip="How large the pattern is on screen. Larger reads as a coarser, more graphic print."></button>
                 <span class="field-value" id="ditherSize-value">2 px</span>
               </span>
               <input class="control-slider" type="range" min="1" max="8" step="1" value="2" data-setting3d="ditherSize" />
@@ -259,7 +286,6 @@
             <label class="slider-row">
               <span class="field-label">
                 <span>Light direction</span>
-                <button type="button" class="info" aria-label="About light direction" data-tip="The compass direction the sun shines from, in degrees: 0° is north, 90° east. Slopes facing it stay light; slopes facing away fall into shade."></button>
                 <span class="field-value" id="ditherLight-value">315°</span>
               </span>
               <input class="control-slider" type="range" min="0" max="345" step="15" value="315" data-setting3d="ditherLight" />
@@ -318,7 +344,6 @@
           <label class="slider-row">
             <span class="field-label">
               <span>Smooth lines</span>
-              <button type="button" class="info" aria-label="About smoothing" data-tip="Softens small bumps in the elevation data before the lines are traced, for cleaner curves. Off keeps every bump."></button>
               <span class="field-value" id="smoothing-value">Low</span>
             </span>
             <input class="control-slider" type="range" min="0" max="4" step="1" value="1" data-setting="smoothing" />
@@ -327,7 +352,6 @@
           <label class="switch-label">
             <span class="field-label">
               <span>Height labels</span>
-              <button type="button" class="info" aria-label="About height labels" data-tip="Writes the height in metres along the bold lines (or along every line when bold lines are off)."></button>
             </span>
             <input type="checkbox" data-setting="labels" checked />
           </label>
@@ -343,7 +367,7 @@
               <span>Show peaks</span>
               <button type="button" class="info" aria-label="About peaks" data-tip="Named summits from OpenStreetMap (natural=peak). Peaks with no recorded height take one from the elevation data. If names are unavailable, summits are found in the elevation data instead."></button>
             </span>
-            <input type="checkbox" data-setting="peaks" />
+            <input type="checkbox" data-setting="peaks" checked />
           </label>
           <div class="peak-options stack" id="peak-options" hidden>
             <label class="switch-label"><span>Peak names</span><input type="checkbox" data-setting="peakNames" checked /></label>
@@ -430,13 +454,6 @@
               </label>
             </div>
           </div>
-          <div class="field view3d-only">
-            <div class="field-label">
-              <span id="aspect-label">Export frame</span>
-              <button type="button" class="info" aria-label="About the export frame" data-tip="The shape of 3D exports (PNG and SVG). The frame always includes everything in the view; a preview in the corner of the 3D view shows exactly what will be exported."></button>
-            </div>
-            <div class="select" id="aspect-select"></div>
-          </div>
           </div>
         </section>
 
@@ -460,7 +477,6 @@
           <label class="switch-label">
             <span class="field-label">
               <span>Terrain shading</span>
-              <button type="button" class="info" aria-label="About terrain shading" data-tip="Hillshade: lights the terrain as if the sun were in the north-west, so ridges and valleys stand out."></button>
             </span>
             <input type="checkbox" data-setting="hillshade" />
           </label>

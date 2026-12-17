@@ -197,14 +197,28 @@ button:focus-visible, input:focus-visible {
 .menu-empty { padding: var(--space-2) var(--space-3); color: var(--text-secondary); }
 
 /* Status */
+/* Status: a small note at the bottom of the map (the loader's place). */
 .status {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-8);
+  transform: translateX(-50%);
+  z-index: var(--z-index-raised);
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--text-caption-size);
-  color: var(--text-secondary);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-label-size);
+  color: var(--text-primary);
   white-space: nowrap;
+  pointer-events: none;
+  animation: menu-in var(--duration-enter) var(--ease-enter);
 }
+.status[hidden] { display: none; }
+.app[data-view="3d"] .status { left: calc(var(--split) / 2); }
 .status i {
   width: var(--icon-size-status);
   height: var(--icon-size-status);
@@ -748,7 +762,6 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
 @media (max-width: 1024px) {
   .app { grid-template-columns: 64px minmax(0, 1fr) 296px; }
   .logo { font-size: var(--text-heading-size); }
-  .status { display: none; }
 }
 
 /* Phone: the panel becomes a bottom sheet under the map. */
@@ -812,7 +825,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
 }
 
 /* Export menu: file name field above the formats */
-.export-menu { width: 280px; }
+.export-menu { width: 320px; }
 .export-name {
   display: flex;
   flex-direction: column;
@@ -923,7 +936,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
   width: 4px;
   height: 40px;
   border-radius: var(--radius-pill);
-  background: var(--border-default);
+  background: var(--neutral-400);
   transition: background var(--duration-hover) var(--ease-standard), height var(--duration-hover) var(--ease-standard);
 }
 .split-handle:is(:hover, .is-dragging)::after { background: var(--border-hover); height: 64px; }
@@ -931,9 +944,10 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
 body.is-resizing { cursor: col-resize; user-select: none; }
 body.is-resizing :is(#map, .scene3d) { pointer-events: none; }
 
-/* Less room on the map side: tool buttons go icon-only (tooltips keep their names). */
-.app[data-view="3d"] .tool-label { display: none; }
-.app[data-view="3d"] .tool-button { width: var(--control-height-comfortable); padding: 0; }
+/* Narrow map (either tab): tool buttons go icon-only; tooltips keep their names. */
+.stage-tools.is-compact .tool-label { display: none; }
+.stage-tools.is-compact .tool-button { width: var(--control-height-comfortable); padding: 0; }
+@media (pointer: coarse) { .stage-tools.is-compact .tool-button { width: var(--control-height-touch); } }
 
 @media (max-width: 760px) {
   /* Phones: map on top, 3D below; the handle drags up and down. */
@@ -1590,3 +1604,28 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 /* Camera panel: zoom and field of view are typed as well as dragged. */
 .cam-value { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .cam-value .camera-num { width: 56px; height: 24px; text-align: right; }
+
+/* 3D tab: the shared contour fields say they're shared. */
+.shared-note { margin: 0 0 var(--space-1); }
+.contour-slot:not(:has(#contour-fields)) .shared-note,
+.contour-slot:not([data-line-style="contours"]) .shared-note { display: none; }
+
+/* Help and shortcuts */
+.help-wrap { position: relative; }
+.help-panel {
+  position: absolute; top: calc(100% + var(--space-2)); right: 0; z-index: var(--z-index-toast);
+  width: 340px; max-height: min(70dvh, 560px); overflow-y: auto;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-radius: var(--radius-control); background: var(--surface-panel); box-shadow: var(--shadow-popover);
+  animation: menu-in var(--duration-enter) var(--ease-enter);
+}
+.help-panel[hidden] { display: none; }
+.help-title { margin: var(--space-3) 0 var(--space-1); font-weight: var(--font-weight-semibold, 600); font-size: var(--text-label-size); }
+.help-title:first-child { margin-top: 0; }
+.help-list { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-caption-size); }
+.help-list dt { color: var(--text-primary); font-weight: var(--font-weight-medium); white-space: nowrap; }
+.help-list dd { margin: 0; color: var(--text-secondary); }
+.help-list kbd {
+  display: inline-block; min-width: 18px; padding: 0 4px; margin-right: 2px; border-radius: 4px;
+  background: var(--surface-control); font: inherit; font-size: 11px; text-align: center;
+}
