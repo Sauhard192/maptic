@@ -1259,7 +1259,6 @@ for (const el of bgSwatches) {
 }
 $("#bg-custom").addEventListener("input", (e) => setBackground(e.target.value));
 syncBgSwatches();
-$("#reset-view").addEventListener("click", () => view3d?.resetView());
 
 // Camera popover: views, tilt, turn, zoom, field of view. Sliders follow
 // the camera as it moves (drag, keys, spin) while the popover is open.
@@ -1343,7 +1342,7 @@ function syncOrbit(c) {
   handle.setAttribute("cy", (50 - 44 * Math.cos(a)).toFixed(2));
   const fromTop = ((90 - c.tilt) * Math.PI) / 180;
   $(".orbit-pole").setAttribute("cy", (50 - 30 * Math.sin(fromTop)).toFixed(2));
-  $(".orbit-equator").setAttribute("ry", (30 * Math.cos(fromTop)).toFixed(2));
+  $(".orbit-equator").setAttribute("ry", Math.abs(30 * Math.cos(fromTop)).toFixed(2)); // looking up from the ground flips it
   $(".orbit-globe").setAttribute("transform", `rotate(${c.roll.toFixed(1)} 50 50)`);
 }
 for (const [k, input] of Object.entries(axisInputs)) {
@@ -1386,7 +1385,8 @@ for (const [k, input] of Object.entries(axisInputs)) {
   dial.addEventListener("lostpointercapture", end);
 }
 // Reset the angle only (the corner view); zoom and field of view stay.
-$("#orbit-reset").addEventListener("click", () => view3d?.setCamera({ tilt: 32, turn: 335, roll: 0 }));
+// Reset: the whole area again, from the corner angle, at 1× zoom.
+$("#orbit-reset").addEventListener("click", () => view3d?.resetView());
 
 for (const b of cameraPanel.querySelectorAll("[data-view-preset]")) {
   b.addEventListener("click", () => view3d?.setViewPreset(b.dataset.viewPreset));

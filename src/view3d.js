@@ -889,8 +889,10 @@ export function createView3D(container) {
   // Glides the camera to a new target and spherical offset (radius on a
   // log scale, angles the short way round). Pins use it.
   let flyFrame = 0;
+  let gliding = false;
   function glide(toTarget, { radius, phi, theta }, done) {
     cancelAnimationFrame(flyFrame);
+    gliding = true;
     cancelAnimationFrame(turnFrame);
     const fromTarget = controls.target.clone();
     const from = new THREE.Spherical().setFromVector3(offset.copy(camera.position).sub(controls.target));
@@ -907,12 +909,18 @@ export function createView3D(container) {
       camera.position.copy(controls.target).add(offset.setFromSpherical(sph));
       updateControls();
       if (k < 1) flyFrame = requestAnimationFrame(step);
-      else done?.();
+      else {
+        gliding = false;
+        done?.();
+      }
     };
     flyFrame = requestAnimationFrame(step);
   }
   // A grab of the view stops the glide.
-  renderer.domElement.addEventListener("pointerdown", () => cancelAnimationFrame(flyFrame), { capture: true });
+  renderer.domElement.addEventListener("pointerdown", () => {
+    cancelAnimationFrame(flyFrame);
+    gliding = false;
+  }, { capture: true });
 
   // Named views: [tilt, turn].
   const VIEWS = { corner: [32, 335], front: [24, 0], low: [10, 0], top: [89, 0] };
@@ -1027,12 +1035,24 @@ export function createView3D(container) {
     return out;
   }
 
+  // At ground level the camera may also look up (the view orbits a point
+  // just in front of the eye, so it turns almost in place).
+  const LEVEL_MAX_POLAR = Math.PI * 0.495; // never look from below
+  const GROUND_MAX_POLAR = Math.PI * 0.85; // ~63° above the horizon
+  const onGround = () => pinStop?.stage === 2 && controls.target.distanceTo(pinStop.target) < 0.05;
+  function syncGroundControls() {
+    const ground = onGround();
+    controls.maxPolarAngle = ground ? GROUND_MAX_POLAR : LEVEL_MAX_POLAR;
+    controls.minDistance = ground ? 0.05 : 1;
+    controls.enableZoom = !ground; // scrolling would walk into the look point
+  }
+
   // Double-tapping a pin takes the camera there in two steps:
   // 1. close above the pin, looking at it (keeping the angle you had);
   // 2. down to the ground at the pin, looking out the way you were facing.
   // A double-tap anywhere then goes back up to step 1.
   let pinStop = null; // { id, stage, target }
-  const EYE = 0.25; // eye height above the ground, scene units
+  const EYE = 0.4; // eye height above the ground, scene units
   function flyToPin(p) {
     if (!toScene) return;
     const x = toScene.X(p.gx);
@@ -1052,13 +1072,14 @@ export function createView3D(container) {
     } else {
       // Stand at the pin, eye height above the land; look out nearly level,
       // at a point just ahead, so dragging looks around from where you stand.
-      const R = 1.5;
+      const R = 0.2; // small, so looking around turns nearly in place
       to = { radius: R, phi: rad(90 - 3), theta: now.theta };
       const eye = new THREE.Vector3(x, ground + EYE, z);
       target = eye.clone().sub(offset.setFromSpherical(new THREE.Spherical(to.radius, to.phi, to.theta)));
     }
     pinStop = { id: p.id, stage, target: target.clone() };
-    glide(target, to);
+    controls.minDistance = 0.05; // let the glide reach its distance; limits follow on landing
+    glide(target, to, syncGroundControls);
   }
   // On the ground the pin is underfoot, out of sight: a double-tap
   // anywhere in the view goes back up above it.
@@ -1553,6 +1574,7 @@ export function createView3D(container) {
   function loop() {
     frame = requestAnimationFrame(loop);
     if (exporting) return;
+    if (!gliding) syncGroundControls(); // limits wait while the camera is moving
     updateControls();
     renderView();
     drawPreview();
