@@ -317,6 +317,12 @@ const tips = (() => {
       if (stage === 2) show("ground", "Drag to look around · zoom out or double-tap to go back up");
       else if (cur?.k === "ground") done("ground"); // went back up, as it said
     },
+    // On the 2D map with nothing picked: point at drawing.
+    in2D() {
+      if (ui.area) return;
+      if (!seen("pick")) localStorage.setItem(key("pick"), "1"); // they followed it here
+      setTimeout(() => { if (!ui.area && viewNow() === "map") show("draw", `${matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} here, then drag on the map to pick your area`, $("#draw-btn")); }, 400);
+    },
     leftView() { clearTimeout(hunt); if (cur && cur.k !== "keep") close(); },
   };
 })();
@@ -373,7 +379,7 @@ function setArea(area, { regenerate = true } = {}) {
     if (!marker._map) marker.addTo(map);
   }
   $("#clear-area").hidden = !area;
-  if (area) { tips.done("pick"); tips.areaPicked(); }
+  if (area) { tips.done("pick"); tips.done("draw"); tips.areaPicked(); }
   saveState();
   if (regenerate) generate();
 }
@@ -421,7 +427,7 @@ map.on("touchend", endDraw);
 
 function setTool(tool) {
   ui.tool = tool;
-  if (tool === "select") tips.done("pick");
+  if (tool === "select") { tips.done("pick"); tips.done("draw"); }
   stage.classList.toggle("is-pinning", tool === "pin");
   $("#pin-btn").setAttribute("aria-pressed", String(tool === "pin"));
   $("#pin-add").classList.toggle("is-active", tool === "pin");
@@ -1229,6 +1235,7 @@ async function setView(view) {
     view3d?.hide();
     update3DEmpty();
     tips.leftView();
+    tips.in2D();
   }
 }
 for (const tab of document.querySelectorAll(".rail-tab")) {
@@ -2648,7 +2655,9 @@ if (app.dataset.view === "3d" && !view3d) setView("3d");
 if (!ui.area) setTimeout(() => {
   if (ui.area) return;
   const empty = $(".stage-empty-actions");
-  if (empty.offsetWidth) tips.show("pick", "Start here: pick the area you want in 3D", empty, "below");
+  // Phones show one view at a time: send them to the 2D map first.
+  if (matchMedia("(max-width: 760px)").matches && app.dataset.view === "3d") tips.show("pick", "Start here: pick an area on the 2D map", $('.rail-tab[data-view="map"]'));
+  else if (empty.offsetWidth) tips.show("pick", "Start here: pick the area you want in 3D", empty, "below");
   else if ($("#draw-btn").offsetWidth) tips.show("pick", "Start here: draw the area you want", $("#draw-btn"));
 }, 1200);
 syncResets();

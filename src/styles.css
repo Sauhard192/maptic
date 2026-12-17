@@ -1646,7 +1646,9 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   /* Map tools: one row of icons; Export moves to the bottom bar; pinch zooms. */
   .stage-tools { top: var(--space-2); left: var(--space-2); flex-wrap: nowrap; }
   #export-btn { display: none; }
-  .maplibregl-ctrl-top-right .maplibregl-ctrl-group { display: none; }
+  /* Pinch zooms; the compass stays, to turn the map back to north. */
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-zoom-in, .maplibregl-ctrl-top-right .maplibregl-ctrl-zoom-out { display: none; }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-compass { border-top: 0; width: 40px; height: 40px; }
 
   /* Settings sheet */
   .panel.properties {
