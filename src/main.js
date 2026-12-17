@@ -2582,3 +2582,15 @@ if (matchMedia("(pointer: coarse)").matches) {
   });
   document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !e.target.closest(".more-wrap")) set(false); });
 }
+
+// Peaks became on by default: turn them on once for settings saved before
+// that (they remembered "off"); after this, the user's choice stands.
+if (!localStorage.getItem("maptic:peaksDefaultOn")) {
+  localStorage.setItem("maptic:peaksDefaultOn", "1");
+  const cb = $('input[data-setting="peaks"]');
+  if (!cb.checked) {
+    cb.checked = true;
+    cb.dispatchEvent(new Event("input", { bubbles: true }));
+    cb.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}

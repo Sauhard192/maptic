@@ -1708,3 +1708,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   .more-menu .menu-item:disabled { color: var(--neutral-400); }
   .search input::placeholder { font-size: 13px; }
 }
+
+/* 3D peaks take a double-tap, like pins: the mark (with a larger hit area) and the label. */
+.peak3d-mark, .peak3d-label { pointer-events: auto; cursor: pointer; touch-action: manipulation; user-select: none; }
+.peak3d-mark::before { content: ""; position: absolute; inset: -10px; }

@@ -1098,16 +1098,14 @@ export function createView3D(container) {
       const eye = new THREE.Vector3(x, ground + EYE, z);
       target = eye.clone().sub(offset.setFromSpherical(new THREE.Spherical(to.radius, to.phi, to.theta)));
     }
-    pinStop = { id: p.id, stage, target: target.clone() };
+    pinStop = { id: p.id, place: { id: p.id, gx: p.gx, gy: p.gy }, stage, target: target.clone() };
     controls.minDistance = 0.05; // let the glide reach its distance; limits follow on landing
     glide(target, to, syncGroundControls);
   }
   // Leaving the ground: back up above the pin (step 1).
   function upFromGround() {
     if (gliding || !onGround()) return false;
-    const p = pins.find((q) => q.id === pinStop.id);
-    if (!p) return false;
-    flyToPin(p);
+    flyToPin(pinStop.place);
     return true;
   }
   // Zooming out on the ground (scroll, pinch or −) goes back up; zooming in
@@ -1144,8 +1142,7 @@ export function createView3D(container) {
     lastViewTap = quick ? 0 : e.timeStamp;
     if (!quick || pinStop?.stage !== 2) return;
     if (controls.target.distanceTo(pinStop.target) > 0.05) return; // moved away since
-    const p = pins.find((q) => q.id === pinStop.id);
-    if (p) flyToPin(p);
+    flyToPin(pinStop.place);
   });
 
   // Screen point of a scene point, or null if a hill hides it or it's off screen.
@@ -1235,13 +1232,7 @@ export function createView3D(container) {
       el.append(label, img);
       // Double-click or double-tap a pin to fly to it.
       img.title = p.label ? `${p.label}: double-click to go there` : "Double-click to go there";
-      let lastTap = 0;
-      img.addEventListener("pointerup", (e) => {
-        if (e.timeStamp - lastTap < 350) {
-          lastTap = 0;
-          flyToPin(p);
-        } else lastTap = e.timeStamp;
-      });
+      onDoubleTap(img, () => flyToPin(p));
       pinLayer.append(el);
       p.el = el;
       p.img = new Image();
@@ -1471,6 +1462,17 @@ export function createView3D(container) {
     return lum > 0.45 ? { ink: "#1d1b1f", halo: opts.background } : { ink: "#ffffff", halo: opts.background };
   }
 
+  // Double-click or double-tap (pointerup twice within 350 ms).
+  function onDoubleTap(el, fn) {
+    let last = 0;
+    el.addEventListener("pointerup", (e) => {
+      if (e.timeStamp - last < 350) {
+        last = 0;
+        fn();
+      } else last = e.timeStamp;
+    });
+  }
+
   function buildPeakEls() {
     peakLayer.replaceChildren();
     const { ink, halo } = peakInk();
@@ -1485,7 +1487,16 @@ export function createView3D(container) {
       const height = peakText.heights ? `${Math.round(p.ele).toLocaleString()} m` : "";
       if (name) label.append(Object.assign(document.createElement("b"), { textContent: name }));
       if (height) label.append(Object.assign(document.createElement("span"), { textContent: height }));
-      el.append(label, Object.assign(document.createElement("i"), { className: "peak3d-mark" }));
+      const mark = Object.assign(document.createElement("i"), { className: "peak3d-mark" });
+      el.append(label, mark);
+      // Double-tap a peak (its mark or its label) to go there, like a pin:
+      // once to fly close, again to stand on the summit.
+      const place = { id: `peak:${p.gx},${p.gy}`, gx: p.gx, gy: p.gy };
+      const tip = `${name || "This peak"}: double-click to go there`;
+      for (const t of [mark, label]) {
+        t.title = tip;
+        onDoubleTap(t, () => flyToPin(place));
+      }
       peakLayer.append(el);
       Object.assign(p, { el, label, name, height });
       p.w = 0;
