@@ -1030,7 +1030,7 @@ export function createView3D(container) {
   // Double-tapping a pin takes the camera there in two steps:
   // 1. close above the pin, looking at it (keeping the angle you had);
   // 2. down to the ground at the pin, looking out the way you were facing.
-  // A third double-tap goes back up to step 1.
+  // A double-tap anywhere then goes back up to step 1.
   let pinStop = null; // { id, stage, target }
   const EYE = 0.25; // eye height above the ground, scene units
   function flyToPin(p) {
@@ -1039,7 +1039,7 @@ export function createView3D(container) {
     const z = toScene.Z(p.gy);
     const ground = heightAt(x, z);
     if (ground == null) return;
-    const here = pinStop?.id === p.id && controls.target.distanceTo(pinStop.target) < 0.05;
+    const here = !!pinStop && pinStop.id === p.id && controls.target.distanceTo(pinStop.target) < 0.05;
     const stage = here && pinStop.stage === 1 ? 2 : 1;
     const now = new THREE.Spherical().setFromVector3(offset.copy(camera.position).sub(controls.target));
     let target;
@@ -1047,7 +1047,7 @@ export function createView3D(container) {
     if (stage === 1) {
       target = new THREE.Vector3(x, ground, z);
       // Coming back up from the ground: a pleasant oblique view, else keep the angle.
-      const phi = pinStop?.id === p.id && pinStop.stage === 2 ? rad(90 - 35) : now.phi;
+      const phi = here && pinStop.stage === 2 ? rad(90 - 35) : now.phi;
       to = { radius: SIZE / 12, phi, theta: now.theta };
     } else {
       // Stand at the pin, eye height above the land; look out nearly level,
@@ -1060,6 +1060,17 @@ export function createView3D(container) {
     pinStop = { id: p.id, stage, target: target.clone() };
     glide(target, to);
   }
+  // On the ground the pin is underfoot, out of sight: a double-tap
+  // anywhere in the view goes back up above it.
+  let lastViewTap = 0;
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    const quick = e.timeStamp - lastViewTap < 350;
+    lastViewTap = quick ? 0 : e.timeStamp;
+    if (!quick || pinStop?.stage !== 2) return;
+    if (controls.target.distanceTo(pinStop.target) > 0.05) return; // moved away since
+    const p = pins.find((q) => q.id === pinStop.id);
+    if (p) flyToPin(p);
+  });
 
   // Screen point of a scene point, or null if a hill hides it or it's off screen.
   function projectGround(x, y, z, w, h) {

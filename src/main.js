@@ -2047,6 +2047,7 @@ function pinsOnGrid() {
   const grid = ui.result?.grid;
   if (!grid) return [];
   return pins.map((p) => ({
+    id: p.id,
     label: p.label,
     url: iconUrl(p.icon, p.colour),
     gx: lonToX(p.lon) * grid.scale - grid.px0 - 0.5,
