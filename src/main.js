@@ -89,7 +89,7 @@ const map = new maplibregl.Map({
         encoding: "terrarium",
         tileSize: 256,
         maxzoom: 15,
-        attribution: "Elevation: Mapzen Terrain Tiles",
+        attribution: 'Elevation: <a href="https://mapterhorn.com/attribution">Mapterhorn and its sources</a>, Mapzen Terrain Tiles',
       },
     },
     layers: [
