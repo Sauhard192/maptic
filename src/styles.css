@@ -1579,9 +1579,6 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .cam-value .camera-num { width: 56px; height: 24px; text-align: right; }
 
 /* 3D tab: the shared contour fields say they're shared. */
-.shared-note { margin: 0 0 var(--space-1); }
-.contour-slot:not(:has(#contour-fields)) .shared-note,
-.contour-slot:not([data-line-style="contours"]) .shared-note { display: none; }
 
 /* Help and shortcuts */
 .help-wrap { position: relative; }
