@@ -834,7 +834,47 @@ export function createView3D(container) {
   // OrbitControls re-aims the camera on every update; turn it about its axis after.
   function updateControls() {
     controls.update();
+    keepAboveGround();
     if (roll) camera.rotateZ(rad(roll));
+  }
+
+  // The camera never goes into the land. The point it looks at is kept on
+  // or above the surface (panning into a hill); then, if the camera sits
+  // lower than a small gap above the ground under it, it tilts up around
+  // that point (same distance, same direction) until it clears it.
+  const CLEARANCE = 0.15; // scene units; less than the ground-level eye height
+  function groundUnder(x, z) {
+    // Highest of the cells around the point, so it can't slip between them.
+    const h = toScene.s / 2;
+    let top = null;
+    for (const [dx, dz] of [[-h, -h], [h, -h], [-h, h], [h, h]]) {
+      const g = heightAt(x + dx, z + dz);
+      if (g != null && (top == null || g > top)) top = g;
+    }
+    return top;
+  }
+  function keepAboveGround() {
+    // Flights and the ground-level eye place the camera on purpose.
+    if (!toScene || gliding || onGround()) return;
+    const t = controls.target;
+    const cam = camera.position;
+    const gt = groundUnder(t.x, t.z);
+    if (gt != null && t.y < gt) {
+      const lift = gt - t.y;
+      t.y += lift;
+      cam.y += lift;
+    }
+    const g = groundUnder(cam.x, cam.z);
+    if (g == null || cam.y >= g + CLEARANCE) return;
+    sph.setFromVector3(offset.copy(cam).sub(t));
+    const rise = g + CLEARANCE - t.y; // height the camera needs above the target
+    if (rise >= sph.radius) cam.y = g + CLEARANCE; // only straight up would do
+    else {
+      sph.phi = Math.min(sph.phi, Math.acos(rise / sph.radius));
+      cam.copy(t).add(offset.setFromSpherical(sph));
+    }
+    camera.lookAt(t);
+    for (const fn of cameraListeners) fn(); // the camera panel shows the real tilt
   }
   // Zooming keeps the ridgeline width you set at the middle of the view.
   controls.addEventListener("change", () => {
