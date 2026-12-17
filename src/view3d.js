@@ -1002,6 +1002,7 @@ export function createView3D(container) {
     const key = moves[e.key] ? e.key : { Equal: "=", Minus: "-", NumpadAdd: "+", NumpadSubtract: "-" }[e.code];
     if (!moves[key]) return;
     e.preventDefault();
+    if (onGround() && (key === "-" || key === "_")) { upFromGround(); return; }
     setCamera(moves[key]);
   });
 
@@ -1101,6 +1102,40 @@ export function createView3D(container) {
     controls.minDistance = 0.05; // let the glide reach its distance; limits follow on landing
     glide(target, to, syncGroundControls);
   }
+  // Leaving the ground: back up above the pin (step 1).
+  function upFromGround() {
+    if (gliding || !onGround()) return false;
+    const p = pins.find((q) => q.id === pinStop.id);
+    if (!p) return false;
+    flyToPin(p);
+    return true;
+  }
+  // Zooming out on the ground (scroll, pinch or −) goes back up; zooming in
+  // stays put, since there is nowhere closer to go.
+  renderer.domElement.addEventListener("wheel", (e) => {
+    if (!onGround()) return;
+    e.preventDefault();
+    if (e.deltaY > 0) upFromGround();
+  }, { capture: true, passive: false });
+  {
+    const touches = new Map();
+    let startGap = 0;
+    const gap = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    renderer.domElement.addEventListener("pointerdown", (e) => {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) startGap = gap();
+    }, { capture: true });
+    renderer.domElement.addEventListener("pointermove", (e) => {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2 && onGround() && startGap - gap() > 40) {
+        startGap = 0;
+        upFromGround();
+      }
+    }, { capture: true });
+    for (const t of ["pointerup", "pointercancel"]) renderer.domElement.addEventListener(t, (e) => touches.delete(e.pointerId), { capture: true });
+  }
+
   // On the ground the pin is underfoot, out of sight: a double-tap
   // anywhere in the view goes back up above it.
   let lastViewTap = 0;

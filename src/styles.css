@@ -1701,3 +1701,10 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   .help-panel { position: fixed; left: var(--space-2); right: var(--space-2); top: 64px; width: auto; max-height: calc(100dvh - var(--nav-h) - 80px); }
 }
 @media (max-width: 760px) { .nav-tab.is-unavailable { color: var(--neutral-400); } }
+@media (max-width: 760px) {
+  .history-buttons, #help-btn { display: none; }
+  .more-menu { right: 0; left: auto; min-width: 200px; }
+  .more-menu .menu-item { min-height: 44px; justify-content: center; }
+  .more-menu .menu-item:disabled { color: var(--neutral-400); }
+  .search input::placeholder { font-size: 13px; }
+}

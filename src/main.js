@@ -2458,7 +2458,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const input = $("#search-input");
   const full = input.placeholder;
   const phone = matchMedia("(max-width: 760px)");
-  const sync = () => { input.placeholder = phone.matches ? "Search" : full; };
+  const sync = () => { input.placeholder = phone.matches ? "Search place or coordinates" : full; };
   phone.addEventListener("change", sync);
   sync();
 }
@@ -2562,4 +2562,23 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
 // Touch screens: the camera hint in touch words.
 if (matchMedia("(pointer: coarse)").matches) {
   $(".camera-hint").textContent = "Drag to turn, drag with two fingers to move, pinch to zoom. Double-tap a pin to go there.";
+}
+
+// Phones: the ⋯ menu stands in for undo, redo and help.
+{
+  const btn = $("#more-btn");
+  const menu = $("#more-menu");
+  const set = (open) => { menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); };
+  btn.addEventListener("click", () => {
+    for (const item of menu.querySelectorAll("[data-proxy]")) item.disabled = $(`#${item.dataset.proxy}`).disabled;
+    set(menu.hidden);
+  });
+  menu.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-proxy]");
+    if (!item) return;
+    set(false);
+    // After this tap's pointerdown has passed, so help doesn't close at once.
+    setTimeout(() => $(`#${item.dataset.proxy}`).click());
+  });
+  document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !e.target.closest(".more-wrap")) set(false); });
 }

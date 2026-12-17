@@ -34,6 +34,17 @@
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l3 3-3 3M13.5 6h-7a4 4 0 0 0 0 8H9" /></svg>
             </button>
           </div>
+          <!-- Phones: undo, redo and help fold into one menu, so search gets the width. -->
+          <div class="menu-wrap more-wrap phone-only">
+            <button type="button" class="ui-button ui-button--tertiary icon-button" id="more-btn" aria-label="More" aria-haspopup="menu" aria-expanded="false">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="12.5" cy="8" r="1.1" /></svg>
+            </button>
+            <div class="menu more-menu" id="more-menu" role="menu" hidden>
+              <button class="menu-item" role="menuitem" data-proxy="undo-btn">Undo</button>
+              <button class="menu-item" role="menuitem" data-proxy="redo-btn">Redo</button>
+              <button class="menu-item" role="menuitem" data-proxy="help-btn">Help and shortcuts</button>
+            </div>
+          </div>
           <div class="help-wrap">
             <button type="button" class="ui-button ui-button--tertiary icon-button" id="help-btn" aria-label="Help and shortcuts" aria-expanded="false" aria-controls="help-panel" data-tip="Help and shortcuts">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M6.25 6.25a1.75 1.75 0 1 1 2.5 1.6c-.5.25-.75.6-.75 1.15v.25" /><circle cx="8" cy="11.25" r=".4" /></svg>
