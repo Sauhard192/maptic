@@ -299,7 +299,7 @@ const tips = (() => {
         return r.width > 0 && !e.closest("[hidden]") && r.left > scene.left + 20 && r.right < scene.right - 20 && r.top > scene.top + 60 && r.bottom < scene.bottom - 60;
       };
       const target = [...document.querySelectorAll(".pin3d img, .peak3d-mark")].find(inView);
-      if (target) show("fly", "Double-tap a pin or peak to go there; again to stand on it", target);
+      if (target) show("fly", "Tap a pin to edit it · double-tap a pin or peak to go there", target);
       else if (++tries < 10) hunt = setTimeout(look, 1000);
     };
     hunt = setTimeout(look, 1200);
@@ -322,7 +322,7 @@ const tips = (() => {
 
 /* ---------- Feature dots ----------
    A small dot on tools you haven't tried yet; it goes once you use each. */
-for (const id of ["pin-btn", "camera-btn", "frame-btn"]) {
+for (const id of ["pin-btn", "pin3d-btn", "camera-btn", "frame-btn"]) {
   const btn = document.getElementById(id);
   const k = `maptic:dot:${id}`;
   if (localStorage.getItem(k)) continue;
@@ -423,6 +423,8 @@ function setTool(tool) {
   stage.classList.toggle("is-pinning", tool === "pin");
   $("#pin-btn").setAttribute("aria-pressed", String(tool === "pin"));
   $("#pin-add").classList.toggle("is-active", tool === "pin");
+  $("#pin3d-btn").setAttribute("aria-pressed", String(tool === "pin"));
+  view3d?.setPinMode(tool === "pin");
   const selecting = tool === "select";
   stage.classList.toggle("is-selecting", selecting);
   $("#stage-hint").hidden = !selecting;
@@ -1163,6 +1165,21 @@ async function ensureView3D() {
   view3dLoading ??= import("./view3d.js").then(({ createView3D }) => {
     view3d = createView3D(scene3dEl);
     scene3dEl.addEventListener("arrive", (e) => tips.arrived(e.detail.stage));
+    view3d.setPinMode(ui.tool === "pin");
+    // Pin mode: a tap on the land drops a pin there, then opens its editor.
+    scene3dEl.addEventListener("groundtap", (e) => {
+      const grid = ui.result?.grid;
+      if (!grid || ui.tool !== "pin") return;
+      const [lng, lat] = gridToLngLat(grid, e.detail.gx, e.detail.gy);
+      setTool("pan");
+      addPin({ lng, lat });
+      openMapEditor(pins.at(-1), "3d");
+    });
+    // One tap on a pin edits it (a double tap flies there instead).
+    scene3dEl.addEventListener("pintap", (e) => {
+      const p = pins.find((q) => q.id === e.detail.id);
+      if (p) openMapEditor(p, "3d");
+    });
     renderStyleThumbs(createView3D);
     view3d.setOptions(settings3d);
     push3DStyle();
@@ -1177,6 +1194,7 @@ async function ensureView3D() {
 
 async function setView(view) {
   app.dataset.view = view;
+  closeMapEditor();
   for (const tab of document.querySelectorAll(".rail-tab")) {
     tab.setAttribute("aria-pressed", String(tab.dataset.view === view));
   }
@@ -2244,11 +2262,8 @@ function syncPinMarkers() {
 function addPin(lngLat, label) {
   const id = Math.random().toString(36).slice(2, 9);
   pins.push({ id, lat: lngLat.lat, lon: lngLat.lng, label: label ?? `Pin ${pins.length + 1}`, ...pinStyle });
-  openPin = id;
-  pinsChanged();
-  const input = pinList.querySelector(`[data-pin="${id}"] .pin-label`);
-  input?.focus();
-  input?.select();
+  pinsChanged(); // its editor opens next to it, so the list stays as it is
+  if ($("#status").dataset.state === "hint") setStatus("");
 }
 
 const iconButton = (url, label, pressed) =>
@@ -2263,8 +2278,9 @@ const pickerHTML = (p) => `<div class="pin-picker">
 /* The editor that opens on the map when you click a pin. */
 // It floats above the page (not inside the map, which clips), so it can
 // open over the side panel; it follows its pin as the map moves.
-let mapEditor = null; // { card, el, id, lngLat }
-function openMapEditor(p) {
+let mapEditor = null; // { card, el, id, lngLat, where: "map" | "3d", raf }
+const phoneLayout = matchMedia("(max-width: 760px)");
+function openMapEditor(p, where = "map") {
   closeMapEditor();
   const el = document.createElement("div");
   el.className = "pin-editor-body";
@@ -2280,28 +2296,57 @@ function openMapEditor(p) {
   card.setAttribute("aria-label", "Edit pin");
   card.append(el);
   document.body.append(card);
-  mapEditor = { card, id: p.id, el, lngLat: [p.lon, p.lat] };
+  mapEditor = { card, id: p.id, el, lngLat: [p.lon, p.lat], where, raf: 0 };
   renderMapEditor();
-  const input = el.querySelector(".pin-label");
-  input.focus();
-  input.select();
+  // The 3D view moves on its own (glides, spin): follow the pin each frame.
+  if (where === "3d") {
+    const follow = () => { placeMapEditor(); if (mapEditor?.card === card) mapEditor.raf = requestAnimationFrame(follow); };
+    follow();
+  }
+  // Fine pointers type straight away; on touch the keyboard waits for a tap.
+  if (matchMedia("(pointer: fine)").matches) {
+    const input = el.querySelector(".pin-label");
+    input.focus();
+    input.select();
+  }
 }
 function closeMapEditor() {
   const ed = mapEditor;
   mapEditor = null;
-  ed?.card.remove();
+  if (!ed) return;
+  cancelAnimationFrame(ed.raf);
+  ed.card.remove();
 }
 // Above the pin; below it if there's no room; always inside the window.
 function placeMapEditor() {
   if (!mapEditor) return;
-  const { card, lngLat } = mapEditor;
-  const box = map.getContainer().getBoundingClientRect();
-  const pt = map.project(lngLat);
-  const x = box.left + pt.x;
-  const y = box.top + pt.y;
-  // Off the visible map: nothing to point at.
-  card.hidden = pt.x < 0 || pt.y < 0 || pt.x > box.width || pt.y > box.height;
-  if (card.hidden) return;
+  const { card, lngLat, where, id } = mapEditor;
+  // Phones: a card docked under the top bar, clear of fingers and keyboard.
+  card.classList.toggle("is-docked", phoneLayout.matches);
+  if (phoneLayout.matches) {
+    card.hidden = false;
+    card.style.left = "";
+    card.style.top = `${Math.round($(".topbar").getBoundingClientRect().bottom + 8)}px`;
+    return;
+  }
+  let x;
+  let y;
+  if (where === "3d") {
+    const img = document.querySelector(`.pin3d[data-id="${id}"]:not([hidden]) img`);
+    const r = img?.getBoundingClientRect();
+    card.hidden = !r || !r.width;
+    if (card.hidden) return;
+    x = r.left + r.width / 2;
+    y = r.bottom;
+  } else {
+    const box = map.getContainer().getBoundingClientRect();
+    const pt = map.project(lngLat);
+    x = box.left + pt.x;
+    y = box.top + pt.y;
+    // Off the visible map: nothing to point at.
+    card.hidden = !box.width || pt.x < 0 || pt.y < 0 || pt.x > box.width || pt.y > box.height;
+    if (card.hidden) return;
+  }
   const w = card.offsetWidth;
   const h = card.offsetHeight;
   const m = 8;
@@ -2316,8 +2361,8 @@ window.addEventListener("resize", placeMapEditor);
 // A click on the map (not a pin) closes it, as a popup would.
 map.on("click", () => { if (ui.tool !== "pin") closeMapEditor(); });
 document.addEventListener("pointerdown", (e) => {
-  if (mapEditor && !e.target.closest(".pin-editor, .user-pin, .select-menu, #pin-list")) {
-    if (!e.target.closest("#map")) closeMapEditor();
+  if (mapEditor && !e.target.closest(".pin-editor, .user-pin, .pin3d, .select-menu, #pin-list")) {
+    if (!e.target.closest("#map") || mapEditor.where === "3d") closeMapEditor();
   }
 });
 function renderMapEditor() {
@@ -2411,10 +2456,19 @@ $("#pin-upload").addEventListener("change", async (e) => {
     setStatus("That file couldn't be read as an image");
   }
 });
-const togglePinTool = () => setTool(ui.tool === "pin" ? "pan" : "pin");
+const togglePinTool = () => {
+  setTool(ui.tool === "pin" ? "pan" : "pin");
+  if (ui.tool !== "pin") return;
+  closeMapEditor();
+  // Where to tap: the 3D view when that's what's on screen, else the map.
+  const on3d = app.dataset.view === "3d";
+  const onMap = !!map.getContainer().offsetWidth;
+  const tap = matchMedia("(pointer: coarse)").matches ? "Tap" : "Click";
+  setStatus(on3d && onMap ? `${tap} the map or the 3D land to place a pin` : on3d ? `${tap} the land to place a pin` : `${tap} the map to place a pin`, "hint");
+};
 $("#pin-btn").addEventListener("click", togglePinTool);
+$("#pin3d-btn").addEventListener("click", togglePinTool);
 $("#pin-add").addEventListener("click", () => {
-  if (app.dataset.view === "3d" && !map.getContainer().offsetWidth) setView("map");
   togglePinTool();
   renderPinList();
 });
@@ -2422,6 +2476,7 @@ map.on("click", (e) => {
   if (ui.tool !== "pin") return;
   setTool("pan");
   addPin(e.lngLat);
+  openMapEditor(pins.at(-1), "map");
 });
 
 function saveState() {
@@ -2677,7 +2732,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   syncExport();
 
   // Popovers in the 3D corner close the sheet (they open above the bar too).
-  for (const id of ["#camera-btn", "#frame-btn"]) $(id).addEventListener("click", () => { if (phone.matches) setSheet("closed"); });
+  for (const id of ["#camera-btn", "#frame-btn", "#pin-add"]) $(id).addEventListener("click", () => { if (phone.matches) setSheet("closed"); });
 
   // The bar's height, for sheets that sit above it.
   new ResizeObserver(() => app.style.setProperty("--nav-h", `${$(".rail").offsetHeight}px`)).observe($(".rail"));

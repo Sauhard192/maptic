@@ -1137,6 +1137,45 @@ export function createView3D(container) {
     for (const t of ["pointerup", "pointercancel"]) renderer.domElement.addEventListener(t, (e) => touches.delete(e.pointerId), { capture: true });
   }
 
+  // Pin mode: a tap (not a drag) on the land reports the grid point under it.
+  let pinMode = false;
+  {
+    let down = null;
+    renderer.domElement.addEventListener("pointerdown", (e) => { down = e.isPrimary ? { x: e.clientX, y: e.clientY } : null; });
+    renderer.domElement.addEventListener("pointerup", (e) => {
+      if (!pinMode || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+      const hit = groundAt(e.clientX, e.clientY);
+      if (hit) container.dispatchEvent(new CustomEvent("groundtap", { detail: hit }));
+    });
+  }
+  // The land under a screen point: march along the view ray until it dips
+  // below the surface, then narrow it down. Grid cells, or null for sky.
+  const ray = new THREE.Raycaster();
+  function groundAt(clientX, clientY) {
+    if (!toScene) return null;
+    const r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), camera);
+    const { origin, direction } = ray.ray;
+    const p = new THREE.Vector3();
+    const below = (t) => { p.copy(origin).addScaledVector(direction, t); const g = heightAt(p.x, p.z); return g != null && p.y <= g; };
+    const far = camera.position.distanceTo(controls.target) * 4 + SIZE * 3;
+    const steps = 3000;
+    let prev = 0;
+    for (let i = 1; i <= steps; i++) {
+      const t = (far * i * i) / (steps * steps); // finer near the eye
+      if (below(t)) {
+        let a = prev;
+        let b = t;
+        for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (below(m)) b = m; else a = m; }
+        p.copy(origin).addScaledVector(direction, b);
+        const { s, W, H } = toScene;
+        return { gx: p.x / s + W / 2, gy: p.z / s + H / 2 };
+      }
+      prev = t;
+    }
+    return null;
+  }
+
   // On the ground the pin is underfoot, out of sight: a double-tap
   // anywhere in the view goes back up above it.
   let lastViewTap = 0;
@@ -1221,6 +1260,7 @@ export function createView3D(container) {
     }
   }
 
+  let pinTapTimer = 0;
   function buildPinEls() {
     pinLayer.replaceChildren();
     const { ink, halo } = peakInk();
@@ -1229,13 +1269,22 @@ export function createView3D(container) {
     for (const p of pins) {
       const el = document.createElement("div");
       el.className = "pin3d";
+      el.dataset.id = p.id;
       const img = Object.assign(document.createElement("img"), { alt: "", src: p.url });
       const label = Object.assign(document.createElement("div"), { className: "pin3d-label", textContent: p.label });
       label.hidden = !p.label;
       el.append(label, img);
       // Double-click or double-tap a pin to fly to it.
-      img.title = p.label ? `${p.label}: double-click to go there` : "Double-click to go there";
-      onDoubleTap(img, () => flyToPin(p));
+      img.title = p.label ? `${p.label}: click to edit, double-click to go there` : "Click to edit, double-click to go there";
+      onDoubleTap(img, () => { clearTimeout(pinTapTimer); flyToPin(p); });
+      // One tap: edit it, once it's clear no second tap is coming.
+      let down = null;
+      img.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+      img.addEventListener("pointerup", (e) => {
+        if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+        clearTimeout(pinTapTimer);
+        pinTapTimer = setTimeout(() => container.dispatchEvent(new CustomEvent("pintap", { detail: { id: p.id } })), 360);
+      });
       pinLayer.append(el);
       p.el = el;
       p.img = new Image();
@@ -1690,7 +1739,12 @@ export function createView3D(container) {
       cameraListeners.add(fn);
       return () => cameraListeners.delete(fn);
     },
-    /** list: [{ gx, gy, label, url }] */
+    /** In pin mode a tap on the land fires "groundtap" with { gx, gy }. */
+    setPinMode(on) {
+      pinMode = on;
+      container.classList.toggle("is-pinning", on);
+    },
+    /** list: [{ id, gx, gy, label, url }] */
     setPins(list) {
       pins = list.map((p) => ({ ...p }));
       buildPinEls();
