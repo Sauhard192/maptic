@@ -37,6 +37,13 @@ export function buildSvg(result, style) {
     );
   }
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  // Routes: a white casing, then the line (dashed if set), over the contours.
+  const routeParts = (style.routes ?? []).map((r) => {
+    const d = r.segments.map((seg) => pathData(seg, s)).join("");
+    const dash = r.dashed ? ` stroke-dasharray="${r.width * 3} ${r.width * 2.5}" stroke-linecap="butt"` : "";
+    return `<path d="${d}" stroke="#ffffff" stroke-opacity="0.9" stroke-width="${r.width + 3}"/><path d="${d}" stroke="${esc(r.colour)}" stroke-width="${r.width}"${dash}/>`;
+  });
+  const routeGroup = routeParts.length ? `<g fill="none" stroke-linejoin="round" stroke-linecap="round">${routeParts.join("")}</g>` : "";
   const peakParts = placePeaks(style, s, w, h).map(({ x, y, label }) => {
     const tri = `<path d="M${x.toFixed(1)} ${(y - 9).toFixed(1)}l5.5 9h-11z"/>`;
     if (!label) return tri;
@@ -65,7 +72,7 @@ export function buildSvg(result, style) {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
     `<rect width="100%" height="100%" fill="#ffffff"/>` +
-    `<g fill="none" stroke-linejoin="round" stroke-linecap="round">${parts.join("")}</g>${peakGroup}${pinGroup}</svg>`
+    `<g fill="none" stroke-linejoin="round" stroke-linecap="round">${parts.join("")}</g>${routeGroup}${peakGroup}${pinGroup}</svg>`
   );
 }
 

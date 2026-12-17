@@ -55,6 +55,7 @@
                 <dt>Pick an area</dt><dd>Draw an area, or use what's on screen</dd>
                 <dt>Search</dt><dd>A place name, coordinates or a Google Maps link</dd>
                 <dt>Add a pin</dt><dd>Pin tool, then click the map; drag to move</dd>
+                <dt>Add a route</dt><dd>Drop a GPX, KML, GeoJSON or TCX file anywhere</dd>
               </dl>
               <p class="help-title">3D view</p>
               <dl class="help-list">
@@ -100,6 +101,8 @@
       <main class="stage">
         <div id="map"></div>
         <div class="scene3d" id="scene3d" hidden>
+          <!-- Export 3D sits here, over the 3D view, while the 3D tab is open (not on phones). -->
+          <div class="scene3d-export" id="scene3d-export"></div>
           <div class="scene3d-tools">
             <button type="button" class="ui-button ui-button--secondary icon-button" id="pin3d-btn" aria-pressed="false" aria-label="Add a pin" data-tip="Add a pin: tap the land">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.6 4.5-8a4.5 4.5 0 0 0-9 0c0 3.4 4.5 8 4.5 8Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
@@ -435,6 +438,19 @@
             </button>
             <p class="helper" id="pin-help">Click the map to place it. Drag a pin to move it.</p>
             <input type="file" id="pin-upload" accept="image/*" hidden />
+          </div>
+        </section>
+
+        <section class="property-section">
+          <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-routes"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="12" r="1.5" /><circle cx="12" cy="4" r="1.5" /><path d="M5.5 12h4a2 2 0 0 0 0-4h-3a2 2 0 0 1 0-4h4" /></svg>Routes<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
+          <div class="section-body stack" id="section-routes">
+            <ul class="pin-list route-list" id="route-list"></ul>
+            <button type="button" class="ui-button ui-button--secondary pin-add" id="route-add">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V3M4.5 6.5 8 3l3.5 3.5M3 13.5h10" /></svg>
+              Add route file
+            </button>
+            <p class="helper" id="route-help">GPX, KML, GeoJSON or TCX. You can also drop a file anywhere on the page.</p>
+            <input type="file" id="route-upload" accept=".gpx,.kml,.geojson,.json,.tcx" multiple hidden />
           </div>
         </section>
 

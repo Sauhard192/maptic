@@ -581,6 +581,112 @@ export function createView3D(container) {
     surface = lines = indexLines = null;
   }
 
+  /* ---------- Routes ----------
+     Each route is a line along the land: its points are resampled about
+     once a cell, so it follows the ground between them, and lifted a hair
+     so contour lines don't cut through it. Own material per route (width,
+     dashes); the SVG export draws them with the hidden-line pass too. */
+  let routeInput = []; // [{ id, colour, width, dashed, segments: [[[gx, gy]...]] }]
+  let routeObjs = [];
+  let routeSets = []; // { pos, col, mat, dashed }, like lineSets
+  function elevationAt(gx, gy) {
+    const { W, H, values } = toScene;
+    if (gx < 0 || gy < 0 || gx > W - 1 || gy > H - 1) return null;
+    const x0 = Math.floor(gx);
+    const y0 = Math.floor(gy);
+    const x1 = Math.min(W - 1, x0 + 1);
+    const y1 = Math.min(H - 1, y0 + 1);
+    const fx = gx - x0;
+    const fy = gy - y0;
+    const v = (x, y) => values[y * W + x];
+    return (v(x0, y0) * (1 - fx) + v(x1, y0) * fx) * (1 - fy) + (v(x0, y1) * (1 - fx) + v(x1, y1) * fx) * fy;
+  }
+  function buildRoutes() {
+    for (const o of routeObjs) {
+      terrain.remove(o);
+      o.geometry.dispose();
+      o.material.dispose();
+    }
+    routeObjs = [];
+    routeSets = [];
+    if (!toScene) return;
+    const { X, Y, Z, s } = toScene;
+    const lift = s * 0.15;
+    const w = container.clientWidth || 1;
+    const h = container.clientHeight || 1;
+    for (const r of routeInput) {
+      const pos = [];
+      for (const seg of r.segments) {
+        for (let i = 0; i < seg.length - 1; i++) {
+          const [x0, y0] = seg[i];
+          const [x1, y1] = seg[i + 1];
+          const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+          for (let j = 0; j < n; j++) {
+            const ax = x0 + ((x1 - x0) * j) / n;
+            const ay = y0 + ((y1 - y0) * j) / n;
+            const bx = x0 + ((x1 - x0) * (j + 1)) / n;
+            const by = y0 + ((y1 - y0) * (j + 1)) / n;
+            const ea = elevationAt(ax, ay);
+            const eb = elevationAt(bx, by);
+            if (ea == null || eb == null) continue; // outside the area
+            pos.push(X(ax), Y(ea) + lift, Z(ay), X(bx), Y(eb) + lift, Z(by));
+          }
+        }
+      }
+      if (!pos.length) continue;
+      const c = new THREE.Color(r.colour);
+      const col = [];
+      for (let i = 0; i < pos.length / 3; i++) col.push(c.r, c.g, c.b);
+      const mat = new LineMaterial({ color: 0xffffff, linewidth: r.width, vertexColors: true, dashed: r.dashed, dashSize: SIZE / 120, gapSize: SIZE / 160 });
+      mat.resolution.set(w, h);
+      const geo = new LineSegmentsGeometry();
+      geo.setPositions(pos);
+      geo.setColors(col);
+      const obj = new LineSegments2(geo, mat);
+      obj.computeLineDistances();
+      obj.renderOrder = 1; // over the contour lines where they meet
+      terrain.add(obj);
+      routeObjs.push(obj);
+      routeSets.push({ pos, col, mat, dashed: r.dashed });
+    }
+    applyRouteDash();
+  }
+  const lineMats = () => [lineMat, indexMat, ridgeMat, ...routeObjs.map((o) => o.material)];
+  // Dashes keep about the same length on screen as you zoom (sized at the
+  // middle of the view, in scene units).
+  function applyRouteDash() {
+    if (!routeObjs.length) return;
+    const h = container.clientHeight || 1;
+    const dist = camera.position.distanceTo(controls.target);
+    const unitsPerPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / h;
+    for (const o of routeObjs) {
+      const w = o.material.linewidth;
+      o.material.dashSize = w * 3 * unitsPerPx;
+      o.material.gapSize = w * 2.5 * unitsPerPx;
+    }
+  }
+  // The route point nearest a screen point (within 16 px), as a place to fly to.
+  const rv = new THREE.Vector3();
+  function routeAt(clientX, clientY) {
+    if (!toScene || !routeSets.length) return null;
+    const r = renderer.domElement.getBoundingClientRect();
+    const px = clientX - r.left;
+    const py = clientY - r.top;
+    terrain.updateMatrixWorld();
+    let best = null;
+    let bd = 16;
+    for (const { pos } of routeSets) {
+      for (let i = 0; i < pos.length; i += 3) {
+        rv.set(pos[i], pos[i + 1], pos[i + 2]).applyMatrix4(terrain.matrixWorld).project(camera);
+        if (rv.z > 1) continue;
+        const d = Math.hypot(((rv.x + 1) / 2) * r.width - px, ((1 - rv.y) / 2) * r.height - py);
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best != null) { const { s, W, H } = toScene; const set = pos; return { id: `route:${set[best].toFixed(2)},${set[best + 2].toFixed(2)}`, gx: set[best] / s + W / 2, gy: set[best + 2] / s + H / 2 }; }
+    }
+    return null;
+  }
+
   function makeLines(set, mat) {
     if (!set.pos.length) return null;
     const geo = new LineSegmentsGeometry();
@@ -788,6 +894,7 @@ export function createView3D(container) {
       lineSets = [{ ...sets.normal, mat: lineMat }, { ...sets.index, mat: indexMat }];
     }
     addSurface(space);
+    buildRoutes();
     applyOptions();
   }
 
@@ -879,6 +986,7 @@ export function createView3D(container) {
   // Zooming keeps the ridgeline width you set at the middle of the view.
   controls.addEventListener("change", () => {
     applyRidgeWidth();
+    applyRouteDash();
     for (const fn of cameraListeners) fn();
   });
 
@@ -1054,9 +1162,7 @@ export function createView3D(container) {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     // Line widths are in CSS pixels of the view.
-    lineMat.resolution.set(w, h);
-    indexMat.resolution.set(w, h);
-    ridgeMat.resolution.set(w, h);
+    for (const m of lineMats()) m.resolution.set(w, h);
     applyRidgeWidth();
     // Setting the size clears the canvas; draw now rather than next frame,
     // so it never shows blank while the panel is being resized.
@@ -1222,9 +1328,11 @@ export function createView3D(container) {
   renderer.domElement.addEventListener("pointerup", (e) => {
     const quick = e.timeStamp - lastViewTap < 350;
     lastViewTap = quick ? 0 : e.timeStamp;
-    if (!quick || pinStop?.stage !== 2) return;
-    if (controls.target.distanceTo(pinStop.target) > 0.05) return; // moved away since
-    flyToPin(pinStop.place);
+    if (!quick) return;
+    if (pinStop?.stage === 2 && controls.target.distanceTo(pinStop.target) <= 0.05) { flyToPin(pinStop.place); return; }
+    // Double-tap a route: go to that point on it, like a pin.
+    const hit = routeAt(e.clientX, e.clientY);
+    if (hit) flyToPin(hit);
   });
 
   // Screen point of a scene point, or null if a hill hides it or it's off screen.
@@ -1442,10 +1550,11 @@ export function createView3D(container) {
       }
       run = null;
     };
-    const total = lineSets.reduce((n, set) => n + set.pos.length / 6, 0);
+    const sets = [...lineSets, ...routeSets];
+    const total = sets.reduce((n, set) => n + set.pos.length / 6, 0);
     let done = 0;
     let lastYield = performance.now();
-    for (const { pos, col: colours, mat } of lineSets) {
+    for (const { pos, col: colours, mat, dashed } of sets) {
       const perspective = mat.worldUnits;
       let prev = null; // the previous segment's end, reused when lines continue
       for (let i = 0; i < pos.length; i += 6) {
@@ -1472,7 +1581,7 @@ export function createView3D(container) {
           if (!visible(mx, my, mz)) { close(); continue; }
           // Width on screen: fixed px, or scene units seen at this distance.
           const px = perspective ? (mat.linewidth * h) / (2 * mz * tanHalf) : mat.linewidth;
-          const key = `${hex}|${Math.max(0.1, Math.round(px * 4) / 4)}`;
+          const key = `${hex}|${Math.max(0.1, Math.round(px * 4) / 4)}|${dashed ? 1 : 0}`;
           const x0 = sa.x + (sb.x - sa.x) * t0;
           const y0 = sa.y + (sb.y - sa.y) * t0;
           const x1 = sa.x + (sb.x - sa.x) * t1;
@@ -1497,8 +1606,9 @@ export function createView3D(container) {
     onProgress?.(1);
     const body = [`<g fill="none" stroke-linecap="round" stroke-linejoin="round">`];
     for (const [key, paths] of groups) {
-      const [stroke, width] = key.split("|");
-      body.push(`<path stroke="${stroke}" stroke-width="${width}" d="${paths.join("")}"/>`);
+      const [stroke, width, dashed] = key.split("|");
+      const dash = dashed === "1" ? ` stroke-dasharray="${+width * 3} ${+width * 2.5}" stroke-linecap="butt"` : "";
+      body.push(`<path stroke="${stroke}" stroke-width="${width}"${dash} d="${paths.join("")}"/>`);
     }
     body.push(`</g>`);
     return svgDocument(w, h, body);
@@ -1627,14 +1737,14 @@ export function createView3D(container) {
     }
     camera.aspect = a;
     camera.updateProjectionMatrix();
-    for (const m of [lineMat, indexMat, ridgeMat]) m.resolution.set(W, H);
+    for (const m of lineMats()) m.resolution.set(W, H);
     return () => {
       camera.fov = saved.fov;
       camera.aspect = saved.aspect;
       camera.updateProjectionMatrix();
       const w = container.clientWidth;
       const h = container.clientHeight;
-      for (const m of [lineMat, indexMat, ridgeMat]) m.resolution.set(w, h);
+      for (const m of lineMats()) m.resolution.set(w, h);
     };
   }
   // While an export renders, the live view pauses (the camera is borrowed).
@@ -1778,6 +1888,11 @@ export function createView3D(container) {
     onCameraChange(fn) {
       cameraListeners.add(fn);
       return () => cameraListeners.delete(fn);
+    },
+    /** list: [{ id, colour, width, dashed, segments: [[[gx, gy], ...], ...] }] */
+    setRoutes(list) {
+      routeInput = list;
+      buildRoutes();
     },
     /** In pin mode a tap on the land fires "groundtap" with { gx, gy }. */
     setPinMode(on) {

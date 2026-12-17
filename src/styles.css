@@ -1791,3 +1791,37 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 /* 2D pins: a move cursor says they can be dragged; a closed hand while they are */
 .user-pin.maplibregl-marker { cursor: move; }
 .user-pin.is-dragging, body.is-dragging-pin, body.is-dragging-pin * { cursor: grabbing !important; }
+
+/* ---------- Routes ---------- */
+.route-row { display: flex; flex-direction: column; gap: var(--space-1); }
+.route-swatch {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  border: 1px solid var(--border-subtle, rgb(16 19 24 / 0.12)); border-radius: var(--radius-control);
+  background: var(--surface-panel); cursor: pointer;
+}
+.route-swatch i { width: 16px; height: 0; border-top: 3px solid var(--swatch); border-radius: 2px; }
+.route-swatch i.is-dashed { border-top-style: dashed; }
+.route-swatch[aria-expanded="true"] { border-color: var(--brand-500); }
+.route-stats { margin: 0 0 0 36px; color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.route-stats:empty { display: none; }
+.route-style { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-control); background: var(--neutral-100, rgb(16 19 24 / 0.04)); }
+.route-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.route-actions .ui-button { height: 28px; padding: 0 var(--space-2); }
+.route-visible[aria-pressed="true"] { color: var(--text-secondary); }
+/* Dragging a file over the page */
+body.is-dropping::after {
+  content: "Drop to add the route";
+  position: fixed; inset: 8px; z-index: 50;
+  display: grid; place-items: center;
+  border: 2px dashed var(--brand-500); border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--brand-100) 70%, transparent);
+  color: var(--brand-600); font-weight: 600; font-size: 15px;
+  pointer-events: none;
+}
+.route-style .choices { margin: 0; background: var(--surface-panel); flex-wrap: nowrap; }
+.route-style .choice-option { flex: 1; min-height: 28px; padding: 0 var(--space-2); }
+.route-style .pin-colours { padding: 0; }
+
+/* Export 3D, over the 3D view's top-left corner */
+.scene3d-export { position: absolute; top: var(--space-3); left: var(--space-3); z-index: 4; } /* its menu opens over the 3D view's buttons */
+.scene3d-export .ui-button { box-shadow: var(--shadow-popover); }

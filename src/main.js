@@ -14,6 +14,7 @@ import { exportSvg, exportPng, exportGeoJson, download } from "./export.js";
 import { createSelect, initTooltips, INFO_ICON } from "./ui.js";
 import { recent } from "./recent.js";
 import { ICONS, PIN_COLOURS, iconUrl, readIconFile, parseCoordinates } from "./pins.js";
+import { parseRouteFile, isRouteFile, routeBounds, formatDistance } from "./routes.js";
 
 const MAX_LEVELS = 1500;
 const DENSE_LEVELS = 250;
@@ -142,6 +143,11 @@ map.on("load", () => {
     },
     paint: { "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
   });
+  // Routes: a white casing under each so it reads on any contour colour.
+  map.addSource("routes", { type: "geojson", data: routesGeoJson() });
+  map.addLayer({ id: "routes-casing", type: "line", source: "routes", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#ffffff", "line-width": ["+", ["get", "width"], 3], "line-opacity": 0.9 } });
+  map.addLayer({ id: "routes-solid", type: "line", source: "routes", filter: ["==", ["get", "dashed"], 0], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "colour"], "line-width": ["get", "width"] } });
+  map.addLayer({ id: "routes-dashed", type: "line", source: "routes", filter: ["==", ["get", "dashed"], 1], layout: { "line-join": "round" }, paint: { "line-color": ["get", "colour"], "line-width": ["get", "width"], "line-dasharray": [3, 2.5] } });
   map.addImage("peak", peakIcon(), { sdf: true, pixelRatio: 2 });
   map.addSource("peaks", { type: "geojson", data: empty });
   map.addLayer({
@@ -703,6 +709,7 @@ function push3DPeaks() {
     heights: settings.peakHeights,
   });
   view3d?.setPins(pinsOnGrid());
+  view3d?.setRoutes(routesOnGrid());
 }
 
 function applyPeaks() {
@@ -1698,6 +1705,7 @@ exportMenu.addEventListener("click", async (e) => {
     peakNames: settings.peakNames,
     peakHeights: settings.peakHeights,
     pins: pinsOnGrid(),
+    routes: routesOnGrid(),
   };
   const name = exportName();
   if (app.dataset.view === "3d") {
@@ -1729,6 +1737,11 @@ exportMenu.addEventListener("click", async (e) => {
           type: "Feature",
           properties: { kind: "peak", name: p.name, elev: Math.round(p.ele) },
           geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+        })),
+        ...routes.filter((r) => r.visible).map((r) => ({
+          type: "Feature",
+          properties: { kind: "route", name: r.name },
+          geometry: { type: "MultiLineString", coordinates: r.segments.map((s) => s.map(([lon, lat, ele]) => (ele == null ? [lon, lat] : [lon, lat, ele]))) },
         })),
       ],
     }, name);
@@ -2208,6 +2221,181 @@ let restoring = false;
    is a preset key or an uploaded image (data URL). Shown on the map as
    draggable markers, in 3D and in every export. */
 let pins = [];
+
+/* ---------- Routes (GPX, KML, GeoJSON, TCX) ----------
+   { id, name, colour, width, dashed, visible, segments: [[[lon, lat, ele]...]],
+     waypoints: [{ lon, lat, name }], stats, waypointsAdded } */
+let routes = [];
+let openRoute = null;
+const ROUTE_COLOURS = ["#e5484d", "#1668f2", "#2f8a4c", "#f2a516", "#1d1b1f", "#8e4ec6"];
+const ROUTE_WIDTHS = [["Thin", 2], ["Medium", 3], ["Thick", 5]];
+function routesGeoJson() {
+  return {
+    type: "FeatureCollection",
+    features: routes.filter((r) => r.visible).flatMap((r) => r.segments.map((s) => ({
+      type: "Feature",
+      properties: { colour: r.colour, width: r.width, dashed: r.dashed ? 1 : 0 },
+      geometry: { type: "LineString", coordinates: s.map(([lon, lat]) => [lon, lat]) },
+    }))),
+  };
+}
+function routesOnGrid() {
+  const grid = ui.result?.grid;
+  if (!grid) return [];
+  const gx = (lon) => lonToX(lon) * grid.scale - grid.px0 - 0.5;
+  const gy = (lat) => latToY(lat) * grid.scale - grid.py0 - 0.5;
+  return routes.filter((r) => r.visible).map((r) => ({
+    id: r.id, colour: r.colour, width: r.width, dashed: r.dashed,
+    segments: r.segments.map((s) => s.map(([lon, lat]) => [gx(lon), gy(lat)])),
+  }));
+}
+function routesChanged({ save = true } = {}) {
+  map.getSource("routes")?.setData(routesGeoJson());
+  view3d?.setRoutes(routesOnGrid());
+  renderRouteList();
+  if (save) saveState();
+}
+// The area around a route, with a margin (and at least ~1 km across).
+function fitAreaToRoute(r) {
+  const b = routeBounds(r.segments);
+  const mx = Math.max((b.east - b.west) * 0.12, 0.006);
+  const my = Math.max((b.north - b.south) * 0.12, 0.004);
+  const area = normalise({ west: b.west - mx, east: b.east + mx, south: b.south - my, north: b.north + my });
+  setArea(area);
+  map.fitBounds([[area.west, area.south], [area.east, area.north]], { padding: 40, duration: 600 });
+}
+const inside = (b, a) => b.west >= a.west && b.east <= a.east && b.south >= a.south && b.north <= a.north;
+async function importRouteFiles(files) {
+  for (const file of files) {
+    if (!isRouteFile(file)) { setStatus(`${file.name} isn't a route file: use GPX, KML, GeoJSON or TCX`, "error"); continue; }
+    let parsed;
+    try {
+      parsed = parseRouteFile(await file.text(), file.name);
+    } catch (err) {
+      setStatus(`${file.name}: ${err.message || "couldn't be read"}`, "error");
+      continue;
+    }
+    const r = {
+      id: Math.random().toString(36).slice(2, 9),
+      name: parsed.name,
+      colour: ROUTE_COLOURS[routes.length % ROUTE_COLOURS.length],
+      width: 3,
+      dashed: false,
+      visible: true,
+      segments: parsed.segments,
+      waypoints: parsed.waypoints,
+      stats: parsed.stats,
+      waypointsAdded: false,
+    };
+    routes.push(r);
+    openRoute = r.id;
+    routesChanged();
+    tips.done("route");
+    if (!ui.area) {
+      // Nothing picked yet: the route picks the area, and 3D shows it.
+      fitAreaToRoute(r);
+      if (app.dataset.view !== "3d") setView("3d");
+      setStatus(`${r.name} added`, "ready");
+    } else if (!inside(routeBounds(r.segments), ui.area)) {
+      setStatus(`${r.name} goes outside the area: Fit area in its row takes it all in`, "hint");
+    } else setStatus(`${r.name} added`, "ready");
+  }
+}
+
+const routeList = $("#route-list");
+const EYE_ICON = `<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><circle cx="8" cy="8" r="2" /></svg>`;
+const EYE_OFF_ICON = `<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5l11 11M6.6 3.7A6 6 0 0 1 8 3.5C12 3.5 14.5 8 14.5 8a12 12 0 0 1-1.9 2.4M10.1 10.4A3 3 0 0 1 8 12.5C4 12.5 1.5 8 1.5 8a12 12 0 0 1 2.6-3" /></svg>`;
+function routeStatsText(st) {
+  if (!st) return "";
+  const m = (v) => `${Math.round(v).toLocaleString()} m`;
+  const parts = [formatDistance(st.distance)];
+  if (st.ascent != null) parts.push(`↑ ${m(st.ascent)} ↓ ${m(st.descent)}`, `${Math.round(st.min).toLocaleString()}–${m(st.max)}`);
+  return parts.join(" · ");
+}
+function renderRouteList() {
+  const focused = document.activeElement?.closest?.("#route-list .route-name");
+  const keep = focused ? { id: focused.closest("[data-route]").dataset.route, start: focused.selectionStart, end: focused.selectionEnd } : null;
+  routeList.replaceChildren();
+  $("#route-help").hidden = routes.length > 0;
+  for (const r of routes) {
+    const li = document.createElement("li");
+    li.className = "pin-row route-row";
+    li.dataset.route = r.id;
+    const open = openRoute === r.id;
+    li.innerHTML = `
+      <div class="pin-row-main">
+        <button type="button" class="route-swatch" aria-label="Route style" aria-expanded="${open}" style="--swatch:${r.colour}"><i class="${r.dashed ? "is-dashed" : ""}"></i></button>
+        <input class="pin-label route-name" type="text" spellcheck="false" aria-label="Route name" placeholder="Route" />
+        <button type="button" class="pin-go route-visible" aria-pressed="${!r.visible}" aria-label="${r.visible ? "Hide route" : "Show route"}" data-tip="${r.visible ? "Hide route" : "Show route"}">${r.visible ? EYE_ICON : EYE_OFF_ICON}</button>
+        <button type="button" class="pin-remove route-remove" aria-label="Remove route" data-tip="Remove route"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg></button>
+      </div>
+      <p class="route-stats"></p>
+      ${open ? `<div class="route-style">
+        <div class="pin-colours">${ROUTE_COLOURS.map((c) => `<button type="button" class="pin-colour" data-colour="${c}" style="--swatch:${c}" aria-label="Colour ${c}" aria-pressed="${r.colour === c}"></button>`).join("")}</div>
+        <div class="choices" role="group" aria-label="Line width">${ROUTE_WIDTHS.map(([label, w]) => `<button type="button" class="choice-option" data-width="${w}" aria-pressed="${r.width === w}">${label}</button>`).join("")}</div>
+        <div class="choices" role="group" aria-label="Line">${[["Solid", false], ["Dashed", true]].map(([label, d]) => `<button type="button" class="choice-option" data-dashed="${d}" aria-pressed="${r.dashed === d}">${label}</button>`).join("")}</div>
+        <div class="route-actions">
+          <button type="button" class="ui-button ui-button--secondary route-fit">Fit area to route</button>
+          ${r.waypoints?.length && !r.waypointsAdded ? `<button type="button" class="ui-button ui-button--secondary route-waypoints">Add ${r.waypoints.length} waypoint${r.waypoints.length > 1 ? "s" : ""} as pins</button>` : ""}
+        </div>
+      </div>` : ""}`;
+    li.querySelector(".route-name").value = r.name;
+    li.querySelector(".route-stats").textContent = routeStatsText(r.stats);
+    routeList.append(li);
+  }
+  if (keep) {
+    const input = routeList.querySelector(`[data-route="${keep.id}"] .route-name`);
+    input?.focus();
+    input?.setSelectionRange(keep.start, keep.end);
+  }
+}
+const routeFromEvent = (e) => routes.find((r) => r.id === e.target.closest("[data-route]")?.dataset.route);
+routeList.addEventListener("input", (e) => {
+  const r = routeFromEvent(e);
+  if (!r || !e.target.matches(".route-name")) return;
+  r.name = e.target.value;
+  saveState();
+});
+routeList.addEventListener("click", (e) => {
+  const r = routeFromEvent(e);
+  const t = e.target.closest("button");
+  if (!r || !t) return;
+  if (t.matches(".route-swatch")) { openRoute = openRoute === r.id ? null : r.id; renderRouteList(); return; }
+  if (t.matches(".route-visible")) r.visible = !r.visible;
+  else if (t.matches(".route-remove")) { routes = routes.filter((q) => q !== r); if (openRoute === r.id) openRoute = null; }
+  else if (t.dataset.colour) r.colour = t.dataset.colour;
+  else if (t.dataset.width) r.width = +t.dataset.width;
+  else if (t.dataset.dashed) r.dashed = t.dataset.dashed === "true";
+  else if (t.matches(".route-fit")) { fitAreaToRoute(r); return; }
+  else if (t.matches(".route-waypoints")) {
+    for (const w of r.waypoints) pins.push({ id: Math.random().toString(36).slice(2, 9), lat: w.lat, lon: w.lon, label: w.name || `Pin ${pins.length + 1}`, ...pinStyle });
+    r.waypointsAdded = true;
+    pinsChanged();
+    setStatus(`${r.waypoints.length} pins added`, "ready");
+  } else return;
+  routesChanged();
+});
+$("#route-add").addEventListener("click", () => $("#route-upload").click());
+$("#route-upload").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  importRouteFiles(files);
+});
+// Drop a route file anywhere on the page.
+{
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+  window.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; depth++; document.body.classList.add("is-dropping"); });
+  window.addEventListener("dragleave", (e) => { if (!hasFiles(e)) return; if (--depth <= 0) { depth = 0; document.body.classList.remove("is-dropping"); } });
+  window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    document.body.classList.remove("is-dropping");
+    importRouteFiles([...e.dataTransfer.files]);
+  });
+}
 let customIcons = []; // uploaded icons, offered again in every pin's picker
 let pinStyle = { icon: "pin", colour: PIN_COLOURS[0] }; // for the next new pin
 let openPin = null; // id of the pin whose picker is open
@@ -2516,6 +2704,7 @@ function saveState() {
       camera: view3d?.hasData() ? view3d.getCamera() : savedCamera,
       pin: placePin?.place ?? null,
       pins,
+      routes,
       customIcons,
       pinStyle,
     };
@@ -2570,6 +2759,9 @@ function applyDoc(state) {
     if (s3.background) setBackground(s3.background);
     applyContourStyle();
     if (Array.isArray(state.pins)) pins = structuredClone(state.pins);
+    routes = Array.isArray(state.routes) ? structuredClone(state.routes) : [];
+    if (openRoute && !routes.some((r) => r.id === openRoute)) openRoute = null;
+    routesChanged({ save: false });
     if (Array.isArray(state.customIcons)) customIcons = [...state.customIcons];
     if (openPin && !pins.some((p) => p.id === openPin)) openPin = null;
     syncPinMarkers();
@@ -2595,7 +2787,7 @@ let historyAt = -1;
 let historyTimer = 0;
 let applyingHistory = false;
 const docSnapshot = () =>
-  JSON.stringify({ settings, settings3d, area: ui.area ?? pendingArea ?? null, pins, customIcons });
+  JSON.stringify({ settings, settings3d, area: ui.area ?? pendingArea ?? null, pins, routes, customIcons });
 function recordHistory() {
   if (applyingHistory || restoring) return;
   clearTimeout(historyTimer);
@@ -2648,6 +2840,24 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
   stepHistory(k === "y" || e.shiftKey ? 1 : -1);
 });
+// Export belongs to the view it exports: over the 3D view in the 3D tab,
+// over the map in 2D. Phones export from the bottom bar instead.
+{
+  const wrap = $(".export-wrap");
+  const home = wrap.parentElement;
+  const anchor = wrap.nextSibling;
+  const phoneNow = matchMedia("(max-width: 760px)");
+  const place = () => {
+    const in3d = app.dataset.view === "3d" && !phoneNow.matches;
+    const target = in3d ? $("#scene3d-export") : home;
+    if (wrap.parentElement === target) return;
+    if (in3d) target.append(wrap);
+    else home.insertBefore(wrap, anchor);
+  };
+  new MutationObserver(place).observe(app, { attributes: true, attributeFilter: ["data-view"] });
+  phoneNow.addEventListener("change", place);
+  place();
+}
 restoreState();
 // 3D is the first page: start it up when that's where we are.
 if (app.dataset.view === "3d" && !view3d) setView("3d");
