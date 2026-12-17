@@ -1100,7 +1100,10 @@ export function createView3D(container) {
     }
     pinStop = { id: p.id, place: { id: p.id, gx: p.gx, gy: p.gy }, stage, target: target.clone() };
     controls.minDistance = 0.05; // let the glide reach its distance; limits follow on landing
-    glide(target, to, syncGroundControls);
+    glide(target, to, () => {
+      syncGroundControls();
+      container.dispatchEvent(new CustomEvent("arrive", { detail: { stage } }));
+    });
   }
   // Leaving the ground: back up above the pin (step 1).
   function upFromGround() {

@@ -215,6 +215,121 @@ function setStatus(text, state = "idle") {
   if (text && state === "hint") statusTimer = setTimeout(() => { el.hidden = true; }, 6000);
 }
 
+/* ---------- First-time tips ----------
+   One short card at the moment a feature becomes useful, pointing at it.
+   Each shows once: "Got it", or using the feature, puts it away for good. */
+const tips = (() => {
+  const viewNow = () => document.querySelector(".app").dataset.view;
+  const key = (k) => `maptic:tip:${k}`;
+  const seen = (k) => !!localStorage.getItem(key(k));
+  const done = (k) => {
+    localStorage.setItem(key(k), "1");
+    if (cur?.k === k) close();
+  };
+  let cur = null; // { k, el, anchor, raf }
+  function close() {
+    if (!cur) return;
+    cancelAnimationFrame(cur.raf);
+    cur.el.remove();
+    cur = null;
+  }
+  // Follow the anchor (pins move with the camera); hide while it's out of sight.
+  function place() {
+    if (!cur) return;
+    const { el, anchor, side } = cur;
+    if (anchor && !anchor.isConnected) { close(); return; }
+    const box = anchor ? anchor.getBoundingClientRect() : $("#scene3d").getBoundingClientRect();
+    const shown = box.width > 0 && (!anchor || anchor.checkVisibility?.({ visibilityProperty: true }) !== false);
+    el.style.visibility = shown ? "" : "hidden";
+    if (shown) {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      const gap = 10;
+      let left;
+      let top;
+      if (!anchor) { // no anchor: low in the 3D view, centred
+        left = box.left + box.width / 2 - w / 2;
+        top = box.bottom - h - 72;
+      } else if ((side === "right" || (box.right < 120 && box.width < 100)) && box.right + gap + w < innerWidth - 8) { // beside it
+        left = box.right + gap;
+        top = box.top + box.height / 2 - h / 2;
+        el.dataset.side = "right";
+        el.style.setProperty("--arrow-y", `${Math.round(h / 2)}px`);
+      } else {
+        left = box.left + box.width / 2 - w / 2;
+        const below = box.top + box.height / 2 < innerHeight / 2;
+        top = below ? box.bottom + gap : box.top - h - gap;
+        el.dataset.side = below ? "below" : "above";
+        el.style.setProperty("--arrow-x", `${Math.round(box.left + box.width / 2 - Math.max(8, Math.min(left, innerWidth - w - 8)))}px`);
+      }
+      el.style.left = `${Math.round(Math.max(8, Math.min(left, innerWidth - w - 8)))}px`;
+      el.style.top = `${Math.round(Math.max(8, Math.min(top, innerHeight - h - 8)))}px`;
+    }
+    cur.raf = requestAnimationFrame(place);
+  }
+  function show(k, text, anchor = null, side = "") {
+    if (seen(k) || cur) return; // one at a time; the other comes up next time
+    if (document.getElementById("loading-screen")) { setTimeout(() => show(k, text, anchor, side), 800); return; }
+    close();
+    const el = document.createElement("div");
+    el.className = "tip";
+    el.setAttribute("role", "status");
+    if (!anchor) el.dataset.side = "none";
+    el.innerHTML = `<p></p><button type="button" class="tip-ok">Got it</button>`;
+    el.firstElementChild.textContent = text;
+    el.lastElementChild.addEventListener("click", (e) => { e.stopPropagation(); done(k); });
+    el.addEventListener("pointerdown", (e) => e.stopPropagation()); // leave open menus be
+    document.body.append(el);
+    cur = { k, el, anchor, side, raf: 0 };
+    place();
+  }
+  // Pins and peaks arrive a moment after the 3D view opens: look for one a few times.
+  let hunt = 0;
+  function in3D() {
+    if (cur?.k === "area3d") done("area3d");
+    else localStorage.setItem(key("area3d"), "1"); // found 3D on their own
+    if (seen("fly")) return;
+    clearTimeout(hunt);
+    let tries = 0;
+    const look = () => {
+      if (viewNow() !== "3d" || seen("fly")) return;
+      const scene = $("#scene3d").getBoundingClientRect();
+      const inView = (e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && !e.closest("[hidden]") && r.left > scene.left + 20 && r.right < scene.right - 20 && r.top > scene.top + 60 && r.bottom < scene.bottom - 60;
+      };
+      const target = [...document.querySelectorAll(".pin3d img, .peak3d-mark")].find(inView);
+      if (target) show("fly", "Double-tap a pin or peak to go there; again to stand on it", target);
+      else if (++tries < 10) hunt = setTimeout(look, 1000);
+    };
+    hunt = setTimeout(look, 1200);
+  }
+  return {
+    show,
+    done,
+    in3D,
+    areaPicked() {
+      if (viewNow() === "map") setTimeout(() => show("area3d", "Switch to 3D to see this area in relief", document.querySelector('.rail-tab[data-view="3d"]')), 1500);
+    },
+    arrived(stage) {
+      done("fly");
+      if (stage === 2) show("ground", "Drag to look around · zoom out or double-tap to go back up");
+      else if (cur?.k === "ground") done("ground"); // went back up, as it said
+    },
+    leftView() { clearTimeout(hunt); if (cur && cur.k !== "keep") close(); },
+  };
+})();
+
+/* ---------- Feature dots ----------
+   A small dot on tools you haven't tried yet; it goes once you use each. */
+for (const id of ["pin-btn", "camera-btn", "frame-btn"]) {
+  const btn = document.getElementById(id);
+  const k = `maptic:dot:${id}`;
+  if (localStorage.getItem(k)) continue;
+  btn.classList.add("has-dot");
+  btn.addEventListener("click", () => { localStorage.setItem(k, "1"); btn.classList.remove("has-dot"); }, { once: true });
+}
+
 /* ---------- Area selection ---------- */
 const handles = ["nw", "ne", "se", "sw"].map((corner) => {
   const el = document.createElement("div");
@@ -257,6 +372,7 @@ function setArea(area, { regenerate = true } = {}) {
     if (!marker._map) marker.addTo(map);
   }
   $("#clear-area").hidden = !area;
+  if (area) tips.areaPicked();
   saveState();
   if (regenerate) generate();
 }
@@ -1046,6 +1162,7 @@ async function ensureView3D() {
   if (view3d) return view3d;
   view3dLoading ??= import("./view3d.js").then(({ createView3D }) => {
     view3d = createView3D(scene3dEl);
+    scene3dEl.addEventListener("arrive", (e) => tips.arrived(e.detail.stage));
     renderStyleThumbs(createView3D);
     view3d.setOptions(settings3d);
     push3DStyle();
@@ -1071,7 +1188,7 @@ async function setView(view) {
   if (view === "3d") {
     update3DEmpty();
     const v = await ensureView3D();
-    if (app.dataset.view === "3d") { update3DEmpty(); v.show(); }
+    if (app.dataset.view === "3d") { update3DEmpty(); v.show(); tips.in3D(); }
     // First visit on a touch screen: how to move around.
     if (matchMedia("(pointer: coarse)").matches && !localStorage.getItem("maptic:hint3d")) {
       localStorage.setItem("maptic:hint3d", "1");
@@ -1080,6 +1197,7 @@ async function setView(view) {
   } else {
     view3d?.hide();
     update3DEmpty();
+    tips.leftView();
   }
 }
 for (const tab of document.querySelectorAll(".rail-tab")) {
@@ -1152,7 +1270,7 @@ for (const frameGrid of frameGrids) for (const o of ASPECTS) {
   btn.dataset.value = o.value;
   btn.setAttribute("aria-label", o.label);
   btn.innerHTML = `<i style="width:${a ? Math.round(a * k) : 14}px;height:${a ? Math.round(b * k) : 10}px"${a ? "" : ' class="is-view"'}></i><span>${a ? o.value : "View"}</span>`;
-  btn.addEventListener("click", (e) => { e.stopPropagation(); setExportAspect(o.value); });
+  btn.addEventListener("click", (e) => { e.stopPropagation(); setExportAspect(o.value); tips.done("frame"); });
   frameGrid.append(btn);
 }
 function syncExportFrame() {
@@ -1177,6 +1295,11 @@ function syncExportFrame() {
 }
 syncExportFrame();
 $("#export-btn").addEventListener("click", syncExportFrame); // the view may have been resized
+// First 3D export: point out the frame shapes (once the menu is open).
+$("#export-btn").addEventListener("click", () => {
+  if (app.dataset.view !== "3d") return;
+  setTimeout(() => { if (!$("#export-menu").hidden) tips.show("frame", "Pick a frame shape for the export", $("#export-menu"), "right"); }, 60);
+});
 const patternSelect = createSelect($("#pattern-select"), {
   label: "ditherPattern-label",
   value: settings3d.ditherPattern,
@@ -1680,6 +1803,7 @@ function setPlacePin(place) {
   // Clicking it keeps the place as one of your pins, named after it.
   el.addEventListener("click", (e) => {
     e.stopPropagation();
+    tips.done("keep");
     setPlacePin(null);
     searchInput.value = "";
     addPin({ lat, lng: lon }, place.name);
@@ -1687,6 +1811,7 @@ function setPlacePin(place) {
     setStatus(`${place.name} added to your pins`);
   });
   placePin = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([lon, lat]).addTo(map);
+  tips.show("keep", "Keep this place as one of your pins", el.querySelector(".place-pin-keep"));
   placePin.place = { name: place.name, bounds: b, lat, lon };
 }
 
