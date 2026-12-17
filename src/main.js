@@ -212,6 +212,7 @@ function setStatus(text, state = "idle") {
   // Working notes yield to the loader when it's up; others fade after a moment.
   el.hidden = !text || (state === "busy" && !$("#loader").hidden);
   if (text && (state === "ready" || state === "idle")) statusTimer = setTimeout(() => { el.hidden = true; }, 2500);
+  if (text && state === "hint") statusTimer = setTimeout(() => { el.hidden = true; }, 6000);
 }
 
 /* ---------- Area selection ---------- */
@@ -1071,6 +1072,11 @@ async function setView(view) {
     update3DEmpty();
     const v = await ensureView3D();
     if (app.dataset.view === "3d") { update3DEmpty(); v.show(); }
+    // First visit on a touch screen: how to move around.
+    if (matchMedia("(pointer: coarse)").matches && !localStorage.getItem("maptic:hint3d")) {
+      localStorage.setItem("maptic:hint3d", "1");
+      setStatus("Drag to turn · pinch to zoom · double-tap a pin to go there", "hint");
+    }
   } else {
     view3d?.hide();
     update3DEmpty();
@@ -1509,7 +1515,8 @@ function exportName() {
 $("#export-btn").addEventListener("click", () => {
   if (exportMenu.hidden) return;
   exportNameInput.placeholder = defaultExportName();
-  exportNameInput.focus();
+  // Not on touch screens: focusing would pop up the keyboard over the formats.
+  if (!matchMedia("(pointer: coarse)").matches) exportNameInput.focus();
 });
 exportNameInput.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { closeMenus(); $("#export-btn").focus(); }
@@ -1567,7 +1574,7 @@ exportMenu.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("pointerdown", (e) => {
-  if (!e.target.closest?.(".menu-wrap")) closeMenus();
+  if (!e.target.closest?.(".menu-wrap, #nav-export")) closeMenus();
   if (!e.target.closest?.(".search")) searchResults.hidden = true;
 });
 
@@ -2450,8 +2457,8 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
 {
   const input = $("#search-input");
   const full = input.placeholder;
-  const phone = matchMedia("(max-width: 480px)");
-  const sync = () => { input.placeholder = phone.matches ? "Place or coordinates" : full; };
+  const phone = matchMedia("(max-width: 760px)");
+  const sync = () => { input.placeholder = phone.matches ? "Search" : full; };
   phone.addEventListener("change", sync);
   sync();
 }
@@ -2464,4 +2471,95 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   btn.addEventListener("click", () => set(panel.hidden));
   document.addEventListener("pointerdown", (e) => { if (!panel.hidden && !e.target.closest(".help-wrap")) set(false); });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) set(false); });
+}
+
+/* ---------- Phone: bottom bar and settings sheet ---------- */
+{
+  const phone = matchMedia("(max-width: 760px)");
+  const navSettings = $("#nav-settings");
+  const navExport = $("#nav-export");
+  const exportBtn = $("#export-btn");
+  const panel = $("#settings-panel");
+  const chips = $("#sheet-chips");
+  const STATES = ["closed", "half", "full"];
+  app.dataset.sheet = "closed";
+
+  function setSheet(state) {
+    app.dataset.sheet = state;
+    navSettings.setAttribute("aria-pressed", String(state !== "closed"));
+    if (state !== "closed") {
+      closeMenus();
+      setCameraPanel(false);
+      setFramePanel(false);
+      buildChips();
+    }
+  }
+  navSettings.addEventListener("click", () => setSheet(app.dataset.sheet === "closed" ? "half" : "closed"));
+  $("#sheet-close").addEventListener("click", () => setSheet("closed"));
+  // Tapping the view you're on closes the sheet, to see all of it.
+  for (const tab of document.querySelectorAll(".rail-tab")) {
+    tab.addEventListener("click", () => {
+      if (phone.matches && tab.getAttribute("aria-pressed") === "true" && app.dataset.sheet !== "closed" && tab.dataset.view === app.dataset.view) setSheet("closed");
+      else if (app.dataset.sheet !== "closed") queueMicrotask(buildChips); // sections differ per view
+    });
+  }
+
+  // Grip: drag up for taller, down for shorter or closed; a tap toggles half/full.
+  {
+    const grip = $("#sheet-grip");
+    let y0 = null;
+    grip.addEventListener("pointerdown", (e) => { y0 = e.clientY; grip.setPointerCapture(e.pointerId); });
+    grip.addEventListener("pointerup", (e) => {
+      if (y0 == null) return;
+      const dy = e.clientY - y0;
+      y0 = null;
+      const i = STATES.indexOf(app.dataset.sheet);
+      if (Math.abs(dy) < 8) setSheet(app.dataset.sheet === "full" ? "half" : "full");
+      else setSheet(STATES[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))]);
+    });
+    grip.addEventListener("pointercancel", () => { y0 = null; });
+  }
+
+  // Chips: one per section shown in this view; a tap scrolls to it (and opens it).
+  function buildChips() {
+    const sections = [...panel.querySelectorAll(".property-section")].filter((s) => s.offsetParent !== null || getComputedStyle(s).display !== "none");
+    chips.replaceChildren();
+    for (const sec of sections) {
+      const toggle = sec.querySelector(".section-toggle");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = toggle.textContent.trim();
+      b.addEventListener("click", () => {
+        if (toggle.getAttribute("aria-expanded") === "false") toggle.click();
+        sec.scrollIntoView({ behavior: "smooth", block: "start" });
+        for (const c of chips.children) c.setAttribute("aria-pressed", String(c === b));
+      });
+      chips.append(b);
+    }
+  }
+
+  // Export from the bottom bar opens the same menu, as a sheet.
+  navExport.addEventListener("click", () => {
+    if (exportBtn.disabled) {
+      setStatus("Pick an area first, then export it", "error");
+      return;
+    }
+    setSheet("closed");
+    exportBtn.click();
+  });
+  const syncExport = () => { navExport.classList.toggle("is-unavailable", exportBtn.disabled); };
+  new MutationObserver(syncExport).observe(exportBtn, { attributes: true, attributeFilter: ["disabled"] });
+  syncExport();
+
+  // Popovers in the 3D corner close the sheet (they open above the bar too).
+  for (const id of ["#camera-btn", "#frame-btn"]) $(id).addEventListener("click", () => { if (phone.matches) setSheet("closed"); });
+
+  // The bar's height, for sheets that sit above it.
+  new ResizeObserver(() => app.style.setProperty("--nav-h", `${$(".rail").offsetHeight}px`)).observe($(".rail"));
+  phone.addEventListener("change", () => { if (!phone.matches) setSheet("closed"); });
+}
+
+// Touch screens: the camera hint in touch words.
+if (matchMedia("(pointer: coarse)").matches) {
+  $(".camera-hint").textContent = "Drag to turn, drag with two fingers to move, pinch to zoom. Double-tap a pin to go there.";
 }

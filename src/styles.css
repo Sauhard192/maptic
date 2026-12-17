@@ -764,17 +764,8 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
   .logo { font-size: var(--text-heading-size); }
 }
 
-/* Phone: the panel becomes a bottom sheet under the map. */
+/* Phone layout: see the "Phone" block at the end of this file. */
 @media (max-width: 760px) {
-  .app {
-    padding: var(--space-2);
-    gap: var(--space-2);
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 56px auto minmax(0, 1fr) minmax(0, 42dvh);
-  }
-  /* The view tabs become a row under the top bar. */
-  .rail { flex-direction: row; padding: var(--space-1); }
-  .rail-tab { flex: 1; flex-direction: row; min-height: var(--control-height-comfortable); }
   .topbar { padding: 0 var(--space-3); gap: var(--space-2); }
   .topbar-separator { display: none; }
   .search { flex: 1 1 auto; }
@@ -866,7 +857,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
   background: var(--surface-panel);
   border-radius: var(--radius-panel);
 }
-.rail-tab {
+.rail-tab, .nav-tab {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -883,11 +874,12 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
   cursor: pointer;
   transition: background var(--duration-hover) var(--ease-standard), color var(--duration-hover) var(--ease-standard);
 }
-.rail-tab .ui-icon { width: var(--icon-size-frame); height: var(--icon-size-frame); }
-.rail-tab:hover:not([aria-pressed="true"]) { background: var(--surface-hover-subtle); color: var(--text-primary); }
+:is(.rail-tab, .nav-tab) .ui-icon { width: var(--icon-size-frame); height: var(--icon-size-frame); }
+:is(.rail-tab, .nav-tab):hover:not([aria-pressed="true"]) { background: var(--surface-hover-subtle); color: var(--text-primary); }
 /* Current view: Kinet's nav-selected treatment (home sidebar, phone bar). */
-.rail-tab[aria-pressed="true"] { background: var(--surface-nav-selected); color: var(--text-nav-selected); }
-.rail-tab[aria-pressed="true"] .ui-icon { color: var(--icon-nav-selected); }
+.rail-tab[aria-pressed="true"], .nav-tab[aria-pressed="true"] { background: var(--surface-nav-selected); color: var(--text-nav-selected); }
+:is(.rail-tab, .nav-tab)[aria-pressed="true"] .ui-icon { color: var(--icon-nav-selected); }
+.nav-tab:disabled { opacity: 0.45; cursor: default; }
 
 /* What each view shows */
 .app[data-view="3d"] .map-only,
@@ -949,25 +941,6 @@ body.is-resizing :is(#map, .scene3d) { pointer-events: none; }
 .stage-tools.is-compact .tool-button { width: var(--control-height-comfortable); padding: 0; }
 @media (pointer: coarse) { .stage-tools.is-compact .tool-button { width: var(--control-height-touch); } }
 
-@media (max-width: 760px) {
-  /* Phones: map on top, 3D below; the handle drags up and down. */
-  .app[data-view="3d"] .stage { --gap: var(--space-2); }
-  .app[data-view="3d"] #map { right: 0; bottom: calc(100% - var(--split) + var(--gap) / 2); }
-  .app[data-view="3d"] :is(.scene3d, .stage-empty) { left: 0; top: calc(var(--split) + var(--gap) / 2); }
-  .app[data-view="3d"] :is(.stage-hint, .loader) { left: 50%; bottom: calc(100% - var(--split) + var(--space-6)); }
-  .split-handle {
-    left: 0;
-    right: 0;
-    top: calc(var(--split) - var(--gap) / 2);
-    bottom: auto;
-    width: auto;
-    height: var(--gap);
-    cursor: row-resize;
-  }
-  .split-handle::after { width: 40px; height: 4px; }
-  .split-handle:is(:hover, .is-dragging, :focus-visible)::after { width: 64px; height: 4px; }
-  body.is-resizing { cursor: row-resize; }
-}
 
 .scene3d { position: absolute; inset: 0; }
 .scene3d[hidden] { display: none; }
@@ -1629,3 +1602,102 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   display: inline-block; min-width: 18px; padding: 0 4px; margin-right: 2px; border-radius: 4px;
   background: var(--surface-control); font: inherit; font-size: 11px; text-align: center;
 }
+
+/* ---------- Phone ----------
+   The view fills the screen; a bottom bar switches Map / 3D and opens
+   Settings (a bottom sheet) and Export (a sheet too). One view at a time. */
+.phone-only { display: none !important; }
+@media (max-width: 760px) {
+  .phone-only { display: flex !important; }
+  .app {
+    --nav-h: 64px;
+    padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-2), env(safe-area-inset-right)) 0 max(var(--space-2), env(safe-area-inset-left));
+    gap: var(--space-2);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 52px minmax(0, 1fr) auto;
+  }
+  .stage { grid-row: 2; }
+  /* Top bar: the mark only, so search gets the width. */
+  .logo { font-size: 0; gap: 0; }
+  .logo-mark { width: 28px; height: 28px; }
+
+  /* Bottom bar */
+  .rail {
+    grid-row: 3;
+    flex-direction: row;
+    gap: var(--space-1);
+    margin: 0 calc(-1 * max(var(--space-2), env(safe-area-inset-left)));
+    padding: var(--space-1) var(--space-2) max(var(--space-1), env(safe-area-inset-bottom));
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    box-shadow: 0 -1px 0 var(--border-subtle);
+    position: relative;
+    z-index: 9;
+  }
+  :is(.rail-tab, .nav-tab) { flex: 1; min-height: 52px; gap: 2px; padding: var(--space-1); }
+
+  /* One view at a time: the 3D tab is all 3D. */
+  .app[data-view="3d"] :is(#map, .split-handle, .area-tip) { display: none !important; }
+  .app[data-view="3d"] .stage-tools > :not(.export-wrap) { display: none !important; } /* the Export menu lives here */
+  .app[data-view="3d"] :is(.scene3d, .stage-empty) { inset: 0; }
+  .app[data-view="3d"] :is(.status, .loader, .stage-hint) { left: 50%; }
+  .loader, .status { bottom: var(--space-4); }
+  .status { max-width: calc(100% - var(--space-6)); white-space: normal; text-align: center; border-radius: var(--radius-control); }
+
+  /* Map tools: one row of icons; Export moves to the bottom bar; pinch zooms. */
+  .stage-tools { top: var(--space-2); left: var(--space-2); flex-wrap: nowrap; }
+  #export-btn { display: none; }
+  .maplibregl-ctrl-top-right .maplibregl-ctrl-group { display: none; }
+
+  /* Settings sheet */
+  .panel.properties {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--nav-h);
+    z-index: 8;
+    height: 52dvh;
+    padding-top: 0;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    box-shadow: 0 -10px 30px rgb(16 19 24 / 0.14);
+    transform: translateY(calc(100% + var(--nav-h)));
+    visibility: hidden;
+    transition: transform 0.26s var(--ease-enter), height 0.26s var(--ease-enter), visibility 0s 0.26s;
+  }
+  .app[data-sheet="half"] .panel.properties,
+  .app[data-sheet="full"] .panel.properties { transform: none; visibility: visible; transition: transform 0.26s var(--ease-enter), height 0.26s var(--ease-enter); }
+  .app[data-sheet="full"] .panel.properties { height: calc(100dvh - var(--nav-h) - 60px); }
+  .sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex-direction: column;
+    background: var(--surface-panel);
+    border-bottom: var(--border-width-default) solid var(--border-subtle);
+  }
+  .sheet-grip { display: flex; justify-content: center; padding: var(--space-2) 0 var(--space-1); border: 0; background: none; cursor: grab; touch-action: none; }
+  .sheet-grip span { width: 40px; height: 4px; border-radius: var(--radius-pill); background: var(--neutral-400); }
+  .sheet-bar { display: flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2) var(--space-2) var(--space-4); }
+  .sheet-chips { flex: 1; display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; }
+  .sheet-chips button {
+    flex: none; min-height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill);
+    background: var(--surface-control); color: var(--text-primary); font: inherit; font-size: var(--text-label-size); font-weight: var(--font-weight-medium);
+  }
+  .sheet-chips button[aria-pressed="true"] { background: var(--surface-nav-selected); color: var(--text-nav-selected); }
+  .property-section { scroll-margin-top: 96px; }
+
+  /* Export, camera, frame and help: sheets above the bottom bar. */
+  .export-menu, .camera-panel, .frame-panel {
+    position: fixed;
+    left: var(--space-2);
+    right: var(--space-2);
+    top: auto;
+    bottom: calc(var(--nav-h) + var(--space-2));
+    width: auto;
+    max-height: 65dvh;
+    overflow-y: auto;
+    z-index: 10;
+  }
+  .export-menu .menu-item { min-height: 56px; justify-content: center; }
+  .help-panel { position: fixed; left: var(--space-2); right: var(--space-2); top: 64px; width: auto; max-height: calc(100dvh - var(--nav-h) - 80px); }
+}
+@media (max-width: 760px) { .nav-tab.is-unavailable { color: var(--neutral-400); } }
