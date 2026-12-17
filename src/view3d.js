@@ -886,28 +886,28 @@ export function createView3D(container) {
     turnFrame = requestAnimationFrame(stepTurn);
   }
 
-  // Glides the camera right up to a scene point, keeping tilt and turn:
-  // it ends a short way from the point (about 1/12 of the area), and a
-  // repeat goes twice as close. Pins use it.
+  // Glides the camera to a new target and spherical offset (radius on a
+  // log scale, angles the short way round). Pins use it.
   let flyFrame = 0;
-  function flyTo(x, y, z) {
+  function glide(toTarget, { radius, phi, theta }, done) {
     cancelAnimationFrame(flyFrame);
     cancelAnimationFrame(turnFrame);
-    const from = controls.target.clone();
-    const to = new THREE.Vector3(x, y, z);
-    const start = getCamera();
-    const near = frameK / ((SIZE / 12) * Math.tan(rad(camera.fov / 2))); // zoom at SIZE/12 away
-    const already = start.zoom >= near * 0.9 && from.distanceTo(to) < SIZE / 50;
-    const endZoom = THREE.MathUtils.clamp(already ? start.zoom * 2 : near, ZOOM_MIN, ZOOM_MAX);
+    const fromTarget = controls.target.clone();
+    const from = new THREE.Spherical().setFromVector3(offset.copy(camera.position).sub(controls.target));
+    let dTheta = (theta - from.theta) % (2 * Math.PI);
+    if (dTheta > Math.PI) dTheta -= 2 * Math.PI;
+    if (dTheta < -Math.PI) dTheta += 2 * Math.PI;
     const t0 = performance.now();
-    const DURATION = 700;
+    const DURATION = 800;
     const ease = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
     const step = (now) => {
       const k = ease(Math.min(1, (now - t0) / DURATION));
-      controls.target.lerpVectors(from, to, k);
-      // Zoom on a log scale, so the speed feels even.
-      setCamera({ zoom: start.zoom * (endZoom / start.zoom) ** k });
+      controls.target.lerpVectors(fromTarget, toTarget, k);
+      sph.set(from.radius * (radius / from.radius) ** k, from.phi + (phi - from.phi) * k, from.theta + dTheta * k);
+      camera.position.copy(controls.target).add(offset.setFromSpherical(sph));
+      updateControls();
       if (k < 1) flyFrame = requestAnimationFrame(step);
+      else done?.();
     };
     flyFrame = requestAnimationFrame(step);
   }
@@ -1027,12 +1027,38 @@ export function createView3D(container) {
     return out;
   }
 
+  // Double-tapping a pin takes the camera there in two steps:
+  // 1. close above the pin, looking at it (keeping the angle you had);
+  // 2. down to the ground at the pin, looking out the way you were facing.
+  // A third double-tap goes back up to step 1.
+  let pinStop = null; // { id, stage, target }
+  const EYE = 0.25; // eye height above the ground, scene units
   function flyToPin(p) {
     if (!toScene) return;
     const x = toScene.X(p.gx);
     const z = toScene.Z(p.gy);
     const ground = heightAt(x, z);
-    if (ground != null) flyTo(x, ground, z);
+    if (ground == null) return;
+    const here = pinStop?.id === p.id && controls.target.distanceTo(pinStop.target) < 0.05;
+    const stage = here && pinStop.stage === 1 ? 2 : 1;
+    const now = new THREE.Spherical().setFromVector3(offset.copy(camera.position).sub(controls.target));
+    let target;
+    let to;
+    if (stage === 1) {
+      target = new THREE.Vector3(x, ground, z);
+      // Coming back up from the ground: a pleasant oblique view, else keep the angle.
+      const phi = pinStop?.id === p.id && pinStop.stage === 2 ? rad(90 - 35) : now.phi;
+      to = { radius: SIZE / 12, phi, theta: now.theta };
+    } else {
+      // Stand at the pin, eye height above the land; look out nearly level,
+      // at a point just ahead, so dragging looks around from where you stand.
+      const R = 1.5;
+      to = { radius: R, phi: rad(90 - 3), theta: now.theta };
+      const eye = new THREE.Vector3(x, ground + EYE, z);
+      target = eye.clone().sub(offset.setFromSpherical(new THREE.Spherical(to.radius, to.phi, to.theta)));
+    }
+    pinStop = { id: p.id, stage, target: target.clone() };
+    glide(target, to);
   }
 
   // Screen point of a scene point, or null if a hill hides it or it's off screen.
