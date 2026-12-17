@@ -1783,3 +1783,9 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 /* Phones: the pin editor docks under the top bar, full width */
 .pin-editor.is-docked { left: 8px; right: 8px; width: auto; }
 .pin-editor.is-docked .pin-label { min-height: 40px; font-size: 16px; }
+
+.stage-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+
+/* 2D pins: a move cursor says they can be dragged; a closed hand while they are */
+.user-pin.maplibregl-marker { cursor: move; }
+.user-pin.is-dragging, body.is-dragging-pin, body.is-dragging-pin * { cursor: grabbing !important; }

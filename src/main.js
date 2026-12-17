@@ -104,7 +104,8 @@ const map = new maplibregl.Map({
     ],
   },
 });
-map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+// Zoom, plus a compass: it shows north and turns the map back to it.
+map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
 map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
 const empty = { type: "FeatureCollection", features: [] };
@@ -257,7 +258,7 @@ const tips = (() => {
         el.style.setProperty("--arrow-y", `${Math.round(h / 2)}px`);
       } else {
         left = box.left + box.width / 2 - w / 2;
-        const below = box.top + box.height / 2 < innerHeight / 2;
+        const below = side === "below" || (side !== "above" && box.top + box.height / 2 < innerHeight / 2);
         top = below ? box.bottom + gap : box.top - h - gap;
         el.dataset.side = below ? "below" : "above";
         el.style.setProperty("--arrow-x", `${Math.round(box.left + box.width / 2 - Math.max(8, Math.min(left, innerWidth - w - 8)))}px`);
@@ -372,7 +373,7 @@ function setArea(area, { regenerate = true } = {}) {
     if (!marker._map) marker.addTo(map);
   }
   $("#clear-area").hidden = !area;
-  if (area) tips.areaPicked();
+  if (area) { tips.done("pick"); tips.areaPicked(); }
   saveState();
   if (regenerate) generate();
 }
@@ -420,6 +421,7 @@ map.on("touchend", endDraw);
 
 function setTool(tool) {
   ui.tool = tool;
+  if (tool === "select") tips.done("pick");
   stage.classList.toggle("is-pinning", tool === "pin");
   $("#pin-btn").setAttribute("aria-pressed", String(tool === "pin"));
   $("#pin-add").classList.toggle("is-active", tool === "pin");
@@ -480,6 +482,12 @@ $("#empty3d-view").addEventListener("click", () => {
   setTool("pan");
   useCurrentView();
   showAreaTip();
+});
+// Or go to the 2D map, ready to draw (beside it on wide screens, instead of it on phones).
+$("#empty3d-draw").addEventListener("click", async () => {
+  tips.done("pick");
+  if (!map.getContainer().offsetWidth) await setView("map");
+  setTool("select");
 });
 
 /* ---------- Map toolbar menus (Create contours, Export) ---------- */
@@ -854,6 +862,11 @@ function rebuild() {
   if (settings.peaks) applyPeaks();
   $("#export-btn").disabled = levels.length === 0;
   setStatus(levels.length ? "Contours ready" : "Area is flat at this spacing", "ready");
+  // Once there's something to keep: where exporting lives.
+  if (levels.length) setTimeout(() => {
+    const target = [$("#nav-export"), $("#export-btn")].find((e) => e.offsetWidth);
+    if (target && ui.area) tips.show("export", "Export it as SVG or PNG when it looks right", target);
+  }, 2500);
 }
 
 /* ---------- Styling the preview ---------- */
@@ -2235,7 +2248,9 @@ function syncPinMarkers() {
         push3DPeaks();
         saveState();
       });
-      m.on("dragstart", () => { dragged = true; });
+      m.on("dragstart", () => { dragged = true; el.classList.add("is-dragging"); document.body.classList.add("is-dragging-pin"); });
+      m.on("dragend", () => { el.classList.remove("is-dragging"); document.body.classList.remove("is-dragging-pin"); });
+      el.title = "Drag to move · click to edit";
       m.on("drag", () => {
         if (mapEditor?.id !== p.id) return;
         const { lng, lat } = m.getLngLat();
@@ -2627,6 +2642,15 @@ window.addEventListener("keydown", (e) => {
   stepHistory(k === "y" || e.shiftKey ? 1 : -1);
 });
 restoreState();
+// 3D is the first page: start it up when that's where we are.
+if (app.dataset.view === "3d" && !view3d) setView("3d");
+// First visit, nothing picked yet: where to start.
+if (!ui.area) setTimeout(() => {
+  if (ui.area) return;
+  const empty = $(".stage-empty-actions");
+  if (empty.offsetWidth) tips.show("pick", "Start here: pick the area you want in 3D", empty, "below");
+  else if ($("#draw-btn").offsetWidth) tips.show("pick", "Start here: draw the area you want", $("#draw-btn"));
+}, 1200);
 syncResets();
 commitHistory(); // the starting point for undo
 
