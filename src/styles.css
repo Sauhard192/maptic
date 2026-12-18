@@ -1654,6 +1654,12 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   .app[data-view="3d"] :is(.status, .loader, .stage-hint) { left: 50%; }
   .loader, .status { bottom: var(--space-4); }
   .status { max-width: calc(100% - var(--space-6)); white-space: normal; text-align: center; border-radius: var(--radius-control); }
+  /* Over the scene the bottom-right holds the frame preview, so hints go to
+     the empty top-left, clear of the tool buttons on the right. */
+  .app:not([data-area-mode="on"]) :is(.status, .loader) {
+    top: var(--space-3); bottom: auto; left: var(--space-3) !important; transform: none;
+    max-width: calc(100% - 84px); text-align: left;
+  }
 
   /* Map tools: one row of icons; Export moves to the bottom bar; pinch zooms. */
   .stage-tools { top: var(--space-2); left: var(--space-2); flex-wrap: nowrap; }
