@@ -1174,11 +1174,28 @@ export function createView3D(container) {
       camera.fov = THREE.MathUtils.clamp(fov, 10, 90);
       camera.updateProjectionMatrix();
     }
-    const t = THREE.MathUtils.clamp(tilt ?? now.tilt, MIN_TILT, MAX_TILT);
-    const z = THREE.MathUtils.clamp(zoom ?? now.zoom, ZOOM_MIN, ZOOM_MAX);
-    sph.set(frameK / (z * Math.tan(rad(camera.fov / 2))), rad(90 - t), rad(turn ?? now.turn));
-    camera.position.copy(controls.target).add(offset.setFromSpherical(sph));
+    // At a pin the camera stays attached: on the ground it turns in place
+    // (around the eye, which stays at the pin); above the pin it keeps
+    // looking at it.
+    const ground = onGround();
+    const atPin = ground || (!!pinStop && controls.target.distanceTo(pinStop.target) < 0.05);
+    if (ground) {
+      // Same tilt range as dragging on the ground (it can look up); zoom has
+      // no meaning here, so the look point stays just in front of the eye.
+      const lowest = 90 - deg(GROUND_MAX_POLAR);
+      const t = THREE.MathUtils.clamp(tilt ?? now.tilt, lowest, MAX_TILT);
+      const eye = camera.position.clone();
+      sph.set(offset.copy(camera.position).sub(controls.target).length(), rad(90 - t), rad(turn ?? now.turn));
+      controls.target.copy(eye).sub(offset.setFromSpherical(sph));
+      camera.position.copy(eye);
+    } else {
+      const t = THREE.MathUtils.clamp(tilt ?? now.tilt, MIN_TILT, MAX_TILT);
+      const z = THREE.MathUtils.clamp(zoom ?? now.zoom, ZOOM_MIN, ZOOM_MAX);
+      sph.set(frameK / (z * Math.tan(rad(camera.fov / 2))), rad(90 - t), rad(turn ?? now.turn));
+      camera.position.copy(controls.target).add(offset.setFromSpherical(sph));
+    }
     updateControls();
+    if (atPin) pinStop.target.copy(controls.target); // still at the same pin
     if (nextRoll != null) for (const fn of cameraListeners) fn(); // roll alone doesn't move the camera
   }
 
