@@ -408,6 +408,18 @@
               </div>
               <div class="select" id="pattern-select"></div>
             </div>
+            <div class="field" id="dot-shape-row">
+              <div class="field-label">
+                <span id="ditherShape-label">Dot shape</span>
+                <button type="button" class="info" aria-label="About dot shapes" data-tip="The shape of each dot in grid patterns (Bayer, error diffusion, Grain). Shapes show best at a pattern size of 3 px or more."></button>
+              </div>
+              <div class="choices dot-shapes" role="group" aria-labelledby="ditherShape-label" data-setting3d="ditherShape">
+                <button class="choice-option" data-value="square" aria-label="Square" data-tip="Square"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" fill="currentColor" stroke="none"/></svg></button>
+                <button class="choice-option" data-value="round" aria-label="Round" data-tip="Round"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.5" fill="currentColor" stroke="none"/></svg></button>
+                <button class="choice-option" data-value="diamond" aria-label="Diamond" data-tip="Diamond"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13.5 8 8 13.5 2.5 8z" fill="currentColor" stroke="none"/></svg></button>
+                <button class="choice-option" data-value="plus" aria-label="Plus" data-tip="Plus"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3h3v3.5H13v3H9.5V13h-3V9.5H3v-3h3.5z" fill="currentColor" stroke="none"/></svg></button>
+              </div>
+            </div>
             <label class="slider-row">
               <span class="field-label">
                 <span>Pattern size</span>
@@ -508,6 +520,7 @@
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>
               Add pin
             </button>
+            <label class="switch-label"><span>Pin heights</span><input type="checkbox" data-setting="pinHeights" checked /></label>
             <p class="helper" id="pin-help">Click the map to place it. Drag a pin to move it.</p>
             <input type="file" id="pin-upload" accept="image/*" hidden />
           </div>

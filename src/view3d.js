@@ -182,6 +182,13 @@ export function createView3D(container) {
      by the height exaggeration; edge fade lightens the land toward its edges. */
   // Shader patterns, by uPattern index. "ordered" is Bayer 8×8 (its old name).
   const DITHER_PATTERNS = ["ordered", "halftone", "lines", "crosshatch", "noise", "bayer2", "bayer4"];
+  const DOT_SHAPES = ["square", "round", "diamond", "plus"];
+  // One cell's dot as an SVG path, in cell units (x, y: its top-left corner).
+  const DOT_PATH = {
+    round: (x, y) => `M${x} ${y + 0.5}a.5 .5 0 1 0 1 0a.5 .5 0 1 0 -1 0z`,
+    diamond: (x, y) => `M${x + 0.5} ${y}l.5 .5l-.5 .5l-.5 -.5z`,
+    plus: (x, y) => `M${x + 0.33} ${y}h.34v1h-.34zM${x} ${y + 0.33}h1v.34h-1z`,
+  };
   /* Error diffusion: each cell is set to ink or paper, and the difference
      is passed on to the cells not yet visited, in these proportions
      ([dx, dy, weight], dy = rows below). Too serial for a shader, so the
@@ -205,6 +212,7 @@ export function createView3D(container) {
       uExtent: { value: new THREE.Vector2(1, 1) },
       uFade: { value: 0 },
       uPattern: { value: 0 },
+      uShape: { value: 0 }, // dot shape in cell patterns: 0 square, 1 round, 2 diamond, 3 plus
       uShadeOut: { value: 0 }, // 1: write ink colour + shade (alpha) for diffusion
     },
     vertexShader: `
@@ -230,6 +238,7 @@ export function createView3D(container) {
       uniform vec2 uExtent;
       uniform float uFade;
       uniform int uPattern;
+      uniform int uShape;
       uniform float uShadeOut;
       varying vec3 vInk;
       varying vec3 vWorld;
@@ -241,6 +250,15 @@ export function createView3D(container) {
       float hash( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p + 45.32 ); return fract( p.x * p.y ); }
       // A screen grid turned 45°, in cells of the given size.
       vec2 turned( vec2 frag, float size ) { return mat2( 0.7071, -0.7071, 0.7071, 0.7071 ) * frag / size; }
+      // Where in its cell a dot of the chosen shape covers (p: -0.5 … 0.5).
+      bool inShape( vec2 p ) {
+        vec2 a = abs( p );
+        if ( uShape == 1 ) return length( p ) < 0.5;
+        if ( uShape == 2 ) return a.x + a.y < 0.5;
+        if ( uShape == 3 ) return min( a.x, a.y ) < 0.17;
+        return true;
+      }
+      bool cellShape() { return inShape( fract( gl_FragCoord.xy / uCell ) - 0.5 ); }
       // True where ink goes, for darkness "ink" (0 lit … 1 dark).
       bool inked( float ink ) {
         vec2 f = gl_FragCoord.xy;
@@ -262,11 +280,11 @@ export function createView3D(container) {
           return ( ink > 0.2 && l1 ) || ( ink > 0.42 && l2 ) || ( ink > 0.62 && l3 ) || ( ink > 0.82 && l4 );
         }
         if ( uPattern == 4 ) { // noise: random threshold, a grainy print
-          return ink > hash( floor( f / uCell ) );
+          return ink > hash( floor( f / uCell ) ) && cellShape();
         }
-        if ( uPattern == 5 ) return ink > 1.0 - ( bayer2( f / uCell ) + 0.5 / 4.0 );
-        if ( uPattern == 6 ) return ink > 1.0 - ( bayer4( f / uCell ) + 0.5 / 16.0 );
-        return ink > 1.0 - ( bayer8( f / uCell ) + 0.5 / 64.0 ); // ordered (Bayer)
+        if ( uPattern == 5 ) return ink > 1.0 - ( bayer2( f / uCell ) + 0.5 / 4.0 ) && cellShape();
+        if ( uPattern == 6 ) return ink > 1.0 - ( bayer4( f / uCell ) + 0.5 / 16.0 ) && cellShape();
+        return ink > 1.0 - ( bayer8( f / uCell ) + 0.5 / 64.0 ) && cellShape(); // ordered (Bayer)
       }
       void main() {
         vec3 n = normalize( vNormal );
@@ -279,6 +297,8 @@ export function createView3D(container) {
         }
         if ( uShadeOut > 0.5 ) { gl_FragColor = vec4( vInk, lit ); return; }
         gl_FragColor = vec4( inked( 1.0 - lit ) ? vInk : uBg, 1.0 );
+        // Colours are linear here; convert for the screen, as built-in materials do.
+        #include <colorspace_fragment>
       }`,
   });
 
@@ -394,11 +414,25 @@ export function createView3D(container) {
     cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
   };
   diff.mat = new THREE.ShaderMaterial({
-    uniforms: { tMap: { value: null } },
+    uniforms: { tMap: { value: null }, uCells: { value: new THREE.Vector2(1, 1) }, uBg: { value: new THREE.Color("#ffffff") }, uShape: { value: 0 } },
     depthTest: false,
     depthWrite: false,
     vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }",
-    fragmentShader: "uniform sampler2D tMap; varying vec2 vUv; void main() { gl_FragColor = vec4( texture2D( tMap, vUv ).rgb, 1.0 ); }",
+    // Each cell drawn full size; an inked cell as a dot of the chosen shape.
+    fragmentShader: `
+      uniform sampler2D tMap;
+      uniform vec2 uCells;
+      uniform vec3 uBg;
+      uniform int uShape;
+      varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D( tMap, vUv ).rgb;
+        vec2 p = fract( vUv * uCells ) - 0.5;
+        vec2 a = abs( p );
+        bool inside = uShape == 1 ? length( p ) < 0.5 : uShape == 2 ? a.x + a.y < 0.5 : uShape == 3 ? min( a.x, a.y ) < 0.17 : true;
+        gl_FragColor = vec4( inside ? c : uBg, 1.0 );
+        #include <colorspace_fragment>
+      }`,
   });
   diff.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), diff.mat);
   diff.quad.frustumCulled = false;
@@ -433,7 +467,12 @@ export function createView3D(container) {
     target.dispose();
     return buf;
   }
-  const hex2 = (n) => n.toString(16).padStart(2, "0");
+  // Buffers hold linear colour (as the shaders work); SVG wants sRGB.
+  const SRGB8 = Array.from({ length: 256 }, (_, i) => {
+    const c = i / 255;
+    return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+  });
+  const hex2 = (n) => SRGB8[n].toString(16).padStart(2, "0");
 
   function ditherSvg(w, h) {
     const pat = opts.ditherPattern;
@@ -474,11 +513,14 @@ export function createView3D(container) {
         }
         const key = `#${hex2(r)}${hex2(g)}${hex2(b)}`;
         if (!paths.has(key)) paths.set(key, []);
-        paths.get(key).push(`M${x} ${row}h${end - x}v1h-${end - x}z`);
+        const dot = DOT_PATH[opts.ditherShape];
+        if (dot) for (let i = x; i < end; i++) paths.get(key).push(dot(i, row));
+        else paths.get(key).push(`M${x} ${row}h${end - x}v1h-${end - x}z`);
         x = end;
       }
     }
-    const out = [`<g transform="scale(${(w / W).toFixed(5)} ${(h / H).toFixed(5)})" shape-rendering="crispEdges">`];
+    const crisp = DOT_PATH[opts.ditherShape] ? "" : ` shape-rendering="crispEdges"`;
+    const out = [`<g transform="scale(${(w / W).toFixed(5)} ${(h / H).toFixed(5)})"${crisp}>`];
     for (const [fill, d] of paths) out.push(`<path fill="${fill}" d="${d.join("")}"/>`);
     out.push(`</g>`);
     return out;
@@ -534,6 +576,7 @@ export function createView3D(container) {
       diff.tex = new THREE.DataTexture(diff.out, w, h, THREE.RGBAFormat);
       diff.tex.magFilter = diff.tex.minFilter = THREE.NearestFilter;
       diff.mat.uniforms.tMap.value = diff.tex;
+      diff.mat.uniforms.uCells.value.set(w, h);
     }
     // 1. Shade (alpha) and ink colour per cell. Off the land: lit, no ink.
     const u = ditherMat.uniforms;
@@ -596,6 +639,9 @@ export function createView3D(container) {
   function applyDither() {
     const u = ditherMat.uniforms;
     u.uPattern.value = Math.max(0, DITHER_PATTERNS.indexOf(opts.ditherPattern));
+    u.uShape.value = Math.max(0, DOT_SHAPES.indexOf(opts.ditherShape));
+    diff.mat.uniforms.uShape.value = u.uShape.value;
+    diff.mat.uniforms.uBg.value.set(opts.background);
     u.uBg.value.set(opts.background);
     u.uContrast.value = opts.ditherContrast;
     u.uFade.value = opts.edgeFade;
@@ -630,6 +676,7 @@ export function createView3D(container) {
     ditherLight: 315, // sun direction, degrees clockwise from north
     ditherContrast: 1,
     ditherPattern: "ordered",
+    ditherShape: "square", // dot shape in cell patterns: square | round | diamond | plus
     hillShade: false,
     hillShadeStrength: 0.6,
     ridgeSpacing: 100, // metres between ridgelines, on a grid fixed to the ground

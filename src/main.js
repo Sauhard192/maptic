@@ -43,6 +43,7 @@ const settings = {
   peaks: true,
   peakNames: true,
   peakHeights: true,
+  pinHeights: true,
   peakMin: null, // metres; null = lowest in the area
   peakMax: null,
   sceneColours: true, // the flat map (on the map and in export) takes the scene's line colour
@@ -714,6 +715,7 @@ function push3DPeaks() {
   });
   view3d?.setPins(pinsOnGrid());
   view3d?.setRoutes(routesOnGrid());
+  syncPinMarkers(); // map captions follow too (a height appears once elevation loads)
 }
 
 function applyPeaks() {
@@ -995,6 +997,7 @@ const NEEDS = {
   peakHeights: applyPeaks,
   sceneColours: () => { applyContourStyle(); updateExportPreview(); },
   mapContours: applyContourStyle,
+  pinHeights: () => { push3DPeaks(); updateExportPreview(); },
 };
 
 for (const el of document.querySelectorAll(".info")) el.innerHTML = INFO_ICON;
@@ -1168,6 +1171,7 @@ const settings3d = {
   ditherLight: 315,
   ditherContrast: 1,
   ditherPattern: "ordered",
+  ditherShape: "square",
   exportAspect: "view",
   hillShade: false,
   hillShadeStrength: 0.6,
@@ -1319,7 +1323,7 @@ const DITHER_PATTERNS = [
   { value: "bayer4", label: "Bayer 4×4" },
   { value: "ordered", label: "Bayer 8×8" },
   { value: "floyd-steinberg", label: "Floyd–Steinberg" },
-  { value: "atkinson", label: "Atkinson" },
+  { value: "atkinson", label: "Atkinson (Macintosh)" },
   { value: "jarvis", label: "Jarvis–Judice–Ninke" },
   { value: "stucki", label: "Stucki" },
   { value: "sierra", label: "Sierra" },
@@ -1396,10 +1400,29 @@ const patternSelect = createSelect($("#pattern-select"), {
   onChange: (v) => {
     settings3d.ditherPattern = v;
     view3d?.setOptions({ ditherPattern: v });
+    syncDotShape();
     syncResets();
     saveState();
   },
 });
+// Dot shape: for grid patterns only (halftone is round already; strokes have none).
+const dotShapes = $(".dot-shapes");
+function syncDotShape() {
+  for (const b of dotShapes.querySelectorAll("[data-value]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.ditherShape));
+  }
+  $("#dot-shape-row").hidden = ["halftone", "lines", "crosshatch"].includes(settings3d.ditherPattern);
+}
+dotShapes.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-value]");
+  if (!b) return;
+  settings3d.ditherShape = b.dataset.value;
+  view3d?.setOptions({ ditherShape: settings3d.ditherShape });
+  syncDotShape();
+  syncResets();
+  saveState();
+});
+syncDotShape();
 lineStyleGroup.addEventListener("click", (e) => {
   const b = e.target.closest("[data-value]");
   if (!b) return;
@@ -2256,6 +2279,7 @@ keyedOption(rowOf($("#pattern-select")), settings3d, DEFAULTS3D, "ditherPattern"
   settings3d.ditherPattern = v;
   patternSelect.set(v);
   view3d?.setOptions({ ditherPattern: v });
+  syncDotShape();
 });
 // Contour spacing and bold lines (dropdowns).
 keyedOption(rowOf($("#interval-select")), settings, DEFAULTS, "interval", (v) => {
@@ -2510,12 +2534,24 @@ let openPin = null; // id of the pin whose picker is open
 const pinMarkers = new Map();
 const pinList = $("#pin-list");
 
+// A pin's height above sea level, from the loaded elevation (null outside it).
+function pinHeight(p) {
+  if (!ui.grid) return null;
+  const e = sampleGrid(ui.grid, ui.grid.values, p.lon, p.lat);
+  return Number.isFinite(e) ? e : null;
+}
+// What a pin shows: its label, and its height when that option is on.
+function pinCaption(p) {
+  const e = settings.pinHeights ? pinHeight(p) : null;
+  const h = e == null ? "" : `${Math.round(e).toLocaleString()} m`;
+  return [p.label, h].filter(Boolean).join(" · ");
+}
 function pinsOnGrid() {
   const grid = ui.result?.grid;
   if (!grid) return [];
   return pins.map((p) => ({
     id: p.id,
-    label: p.label,
+    label: pinCaption(p),
     url: iconUrl(p.icon, p.colour),
     gx: lonToX(p.lon) * grid.scale - grid.px0 - 0.5,
     gy: latToY(p.lat) * grid.scale - grid.py0 - 0.5,
@@ -2572,8 +2608,9 @@ function syncPinMarkers() {
     }
     m.setLngLat([p.lon, p.lat]);
     m.getElement().querySelector("img").src = iconUrl(p.icon, p.colour);
-    m.getElement().querySelector("span").textContent = p.label;
-    m.getElement().querySelector("span").hidden = !p.label;
+    const caption = pinCaption(p);
+    m.getElement().querySelector("span").textContent = caption;
+    m.getElement().querySelector("span").hidden = !caption;
   }
 }
 
