@@ -91,18 +91,36 @@ async function tileHeights(src, z, x, y, signal, cache) {
     // Where this tile starts inside the parent, in parent pixels.
     const ox = (x - (x >> up) * k) * (T / k);
     const oy = (y - (y >> up) * k) * (T / k);
+    // Bicubic (Catmull-Rom): smooth slopes across the parent's cells, where
+    // straight-line blending would leave flat patches with kinks between
+    // them that show up in shading and dither.
     const out = new Float32Array(T * T);
+    const clampT = (v) => (v < 0 ? 0 : v > T - 1 ? T - 1 : v);
+    const wx = new Float32Array(4);
+    const wy = new Float32Array(4);
+    const weights = (f, w) => {
+      const f2 = f * f, f3 = f2 * f;
+      w[0] = -0.5 * f3 + f2 - 0.5 * f;
+      w[1] = 1.5 * f3 - 2.5 * f2 + 1;
+      w[2] = -1.5 * f3 + 2 * f2 + 0.5 * f;
+      w[3] = 0.5 * f3 - 0.5 * f2;
+    };
     for (let j = 0; j < T; j++) {
-      let py = oy + (j + 0.5) / k - 0.5;
-      py = Math.max(0, Math.min(T - 1, py));
-      const y0 = Math.floor(py), y1 = Math.min(T - 1, y0 + 1), fy = py - y0;
+      const py = clampT(oy + (j + 0.5) / k - 0.5);
+      const y0 = Math.floor(py);
+      weights(py - y0, wy);
       for (let i = 0; i < T; i++) {
-        let px = ox + (i + 0.5) / k - 0.5;
-        px = Math.max(0, Math.min(T - 1, px));
-        const x0 = Math.floor(px), x1 = Math.min(T - 1, x0 + 1), fx = px - x0;
-        const a = parent[y0 * T + x0] + (parent[y0 * T + x1] - parent[y0 * T + x0]) * fx;
-        const b = parent[y1 * T + x0] + (parent[y1 * T + x1] - parent[y1 * T + x0]) * fx;
-        out[j * T + i] = a + (b - a) * fy;
+        const px = clampT(ox + (i + 0.5) / k - 0.5);
+        const x0 = Math.floor(px);
+        weights(px - x0, wx);
+        let sum = 0;
+        for (let m = 0; m < 4; m++) {
+          const row = clampT(y0 - 1 + m) * T;
+          let r = 0;
+          for (let n = 0; n < 4; n++) r += parent[row + clampT(x0 - 1 + n)] * wx[n];
+          sum += r * wy[m];
+        }
+        out[j * T + i] = sum;
       }
     }
     return out;

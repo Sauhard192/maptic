@@ -282,6 +282,56 @@ export function createView3D(container) {
       }`,
   });
 
+  // Normals for lighting (hill shading and dither), from a lightly blurred
+  // copy of the heights: lighting picks out every small kink in the land,
+  // and dither turns those into hard pattern edges along the triangles.
+  function shadingNormals({ W, H, values, X, Y }, step, cols, rows) {
+    const B = [1, 4, 6, 4, 1];
+    const tmp = new Float32Array(W * H);
+    const soft = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        let sum = 0, wsum = 0;
+        for (let k = -2; k <= 2; k++) {
+          const xx = x + k;
+          if (xx < 0 || xx >= W) continue;
+          sum += values[y * W + xx] * B[k + 2]; wsum += B[k + 2];
+        }
+        tmp[y * W + x] = sum / wsum;
+      }
+    }
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        let sum = 0, wsum = 0;
+        for (let k = -2; k <= 2; k++) {
+          const yy = y + k;
+          if (yy < 0 || yy >= H) continue;
+          sum += tmp[yy * W + x] * B[k + 2]; wsum += B[k + 2];
+        }
+        soft[y * W + x] = sum / wsum;
+      }
+    }
+    const s = X(1) - X(0); // scene units per cell
+    const perMetre = Y(1) - Y(0); // scene units per metre
+    const out = new Float32Array(cols * rows * 3);
+    for (let r = 0; r < rows; r++) {
+      const gy = r * step;
+      const ya = Math.max(0, gy - step), yb = Math.min(H - 1, gy + step);
+      for (let q = 0; q < cols; q++) {
+        const gx = q * step;
+        const xa = Math.max(0, gx - step), xb = Math.min(W - 1, gx + step);
+        const dx = ((soft[gy * W + xb] - soft[gy * W + xa]) * perMetre) / ((xb - xa) * s || 1);
+        const dz = ((soft[yb * W + gx] - soft[ya * W + gx]) * perMetre) / ((yb - ya) * s || 1);
+        const len = Math.hypot(dx, 1, dz);
+        const i = (r * cols + q) * 3;
+        out[i] = -dx / len;
+        out[i + 1] = 1 / len;
+        out[i + 2] = -dz / len;
+      }
+    }
+    return out;
+  }
+
   function addDither({ W, H, values, X, Y, Z }) {
     const step = Math.max(1, Math.ceil(Math.max(W, H) / MAX_SURFACE));
     const cols = Math.floor((W - 1) / step) + 1;
@@ -318,7 +368,7 @@ export function createView3D(container) {
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    geo.computeVertexNormals(); // smooth lighting across the triangles
+    geo.setAttribute("normal", new THREE.BufferAttribute(shadingNormals({ W, H, values, X, Y }, step, cols, rows), 3));
     ditherMesh = new THREE.Mesh(geo, ditherMat);
     // Dot size follows the pixel ratio, so exports keep the on-screen look.
     ditherMesh.onBeforeRender = (r) => {
@@ -870,7 +920,7 @@ export function createView3D(container) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    geo.computeVertexNormals(); // smooth hill shading across the triangles
+    geo.setAttribute("normal", new THREE.BufferAttribute(shadingNormals({ W, H, values, X, Y }, step, cols, rows), 3));
     surface = new THREE.Mesh(geo, surfaceMat);
     surface.visible = opts.hideHidden;
     terrain.add(surface);
