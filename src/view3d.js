@@ -558,6 +558,20 @@ export function createView3D(container) {
     return out;
   }
   const clearColour = new THREE.Color();
+  // A kernel as typed arrays (offsets and weights), made once per kernel.
+  const kernelCache = new Map();
+  function kernelArrays(kernel) {
+    let a = kernelCache.get(kernel);
+    if (!a) {
+      a = {
+        dx: Int32Array.from(kernel.k, (e) => e[0]),
+        dy: Int32Array.from(kernel.k, (e) => e[1]),
+        wt: Float32Array.from(kernel.k, (e) => e[2] / kernel.div),
+      };
+      kernelCache.set(kernel, a);
+    }
+    return a;
+  }
 
   /** Renders the view: as is, or through error diffusion when that's the dither. */
   function renderView() {
@@ -595,31 +609,29 @@ export function createView3D(container) {
     scene.background = bg;
     u.uShadeOut.value = 0;
     // 2. Diffuse, top row first (the buffer is bottom-up), serpentine.
+    // Whole pixels as 32-bit words (little-endian RGBA), shade in 0–255.
     const { buf, lum, out } = diff;
-    for (let i = 0; i < w * h; i++) lum[i] = buf[i * 4 + 3] / 255;
-    const bgR = Math.round(u.uBg.value.r * 255);
-    const bgG = Math.round(u.uBg.value.g * 255);
-    const bgB = Math.round(u.uBg.value.b * 255);
-    const { div, k } = kernel;
+    const buf32 = new Uint32Array(buf.buffer);
+    const out32 = new Uint32Array(out.buffer);
+    for (let i = 0; i < w * h; i++) lum[i] = buf[i * 4 + 3];
+    const bgPx = (0xff000000 | (Math.round(u.uBg.value.b * 255) << 16) | (Math.round(u.uBg.value.g * 255) << 8) | Math.round(u.uBg.value.r * 255)) >>> 0;
+    const { dx: KX, dy: KY, wt: KW } = kernelArrays(kernel);
+    const kn = KX.length;
     for (let row = 0; row < h; row++) {
       const y = h - 1 - row;
-      const flip = row & 1;
-      for (let c = 0; c < w; c++) {
-        const x = flip ? w - 1 - c : c;
-        const i = y * w + x;
+      const dir = row & 1 ? -1 : 1;
+      const base = y * w;
+      for (let c = 0, x = dir > 0 ? 0 : w - 1; c < w; c++, x += dir) {
+        const i = base + x;
         const v = lum[i];
-        const ink = v < 0.5;
-        const err = v - (ink ? 0 : 1);
-        const o = i * 4;
-        if (ink) { out[o] = buf[o]; out[o + 1] = buf[o + 1]; out[o + 2] = buf[o + 2]; }
-        else { out[o] = bgR; out[o + 1] = bgG; out[o + 2] = bgB; }
-        out[o + 3] = 255;
+        let err;
+        if (v < 127.5) { out32[i] = buf32[i] | 0xff000000; err = v; }
+        else { out32[i] = bgPx; err = v - 255; }
         if (err === 0) continue;
-        for (let n = 0; n < k.length; n++) {
-          const nx = x + (flip ? -k[n][0] : k[n][0]);
-          const ny = y - k[n][1];
-          if (nx < 0 || nx >= w || ny < 0) continue;
-          lum[ny * w + nx] += (err * k[n][2]) / div;
+        for (let n = 0; n < kn; n++) {
+          const nx = x + dir * KX[n];
+          if (nx < 0 || nx >= w || KY[n] > y) continue;
+          lum[i - KY[n] * w + dir * KX[n]] += err * KW[n];
         }
       }
     }
@@ -1979,7 +1991,9 @@ export function createView3D(container) {
   let previewInset = 0; // px of the view's bottom covered by a sheet (phones)
   let previewBuf = new Uint8Array(4);
   // Returns false when it waited (throttled), so the caller can try again.
-  function drawPreview(force = false) {
+  // ss: supersampling. While the camera moves the preview is drawn at 1×
+  // (cheap, a ninth of the pixels to read back); once it settles, sharp at 3×.
+  function drawPreview(force = false, ss = 3) {
     const a = exportAspect();
     previewEl.hidden = !a || !data;
     if (previewEl.hidden) return true;
@@ -1996,7 +2010,7 @@ export function createView3D(container) {
     const m = 12;
     Object.assign(previewEl.style, { left: `${w - pw - m}px`, top: `${Math.max(m, h - ph - m - previewInset)}px`, width: `${pw}px`, height: `${ph}px` });
     previewEl.lastElementChild.textContent = opts.exportAspect;
-    paintFrame(previewCanvas, pw, ph, 3);
+    paintFrame(previewCanvas, pw, ph, ss);
     return true;
   }
   // Renders the export frame into a canvas pw × ph CSS px: off-screen at SS×
@@ -2055,6 +2069,7 @@ export function createView3D(container) {
   }
   const lastView = new Float32Array(32);
   let previewStale = true;
+  let movedAt = 0; // when the view last changed
   function cameraMoved() {
     camera.updateMatrixWorld();
     const m = camera.matrixWorld.elements;
@@ -2075,10 +2090,14 @@ export function createView3D(container) {
       renderView();
       placePeaks();
       previewStale = true;
+      movedAt = performance.now();
     }
-    // The corner preview is slower to draw: at most a few times a second,
-    // and once more after the view settles.
-    if (previewStale && drawPreview()) previewStale = false;
+    // The corner preview is slower to draw: while the view changes, a cheap
+    // one a few times a second; once it has settled, one sharp one.
+    if (previewStale) {
+      if (performance.now() - movedAt < 200) drawPreview(false, 1);
+      else if (drawPreview(true)) previewStale = false;
+    }
   }
 
   const api = {
