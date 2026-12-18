@@ -2008,6 +2008,7 @@ export function createView3D(container) {
   const previewTarget = new THREE.WebGLRenderTarget(1, 1);
   previewTarget.texture.colorSpace = THREE.SRGBColorSpace; // as on screen
   let previewAt = 0;
+  const phoneMQ = window.matchMedia("(max-width: 760px)");
   let previewInset = 0; // px of the view's bottom covered by a sheet (phones)
   let previewBuf = new Uint8Array(4);
   // Returns false when it waited (throttled), so the caller can try again.
@@ -2028,7 +2029,9 @@ export function createView3D(container) {
     const pw = Math.max(8, Math.round(W * s));
     const ph = Math.max(8, Math.round(H * s));
     const m = 12;
-    Object.assign(previewEl.style, { left: `${w - pw - m}px`, top: `${Math.max(m, h - ph - m - previewInset)}px`, width: `${pw}px`, height: `${ph}px` });
+    // Phones: top right (the scene buttons sit along the bottom); else bottom right.
+    const top = phoneMQ.matches ? m : Math.max(m, h - ph - m - previewInset);
+    Object.assign(previewEl.style, { left: `${w - pw - m}px`, top: `${top}px`, width: `${pw}px`, height: `${ph}px` });
     previewEl.lastElementChild.textContent = opts.exportAspect;
     paintFrame(previewCanvas, pw, ph, ss);
     return true;

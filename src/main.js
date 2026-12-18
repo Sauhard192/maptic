@@ -215,13 +215,22 @@ function peakIcon() {
 // A short note at the bottom of the map: notes fade on their own, errors
 // and progress stay until the next one.
 let statusTimer = 0;
+let heldStatus = null; // a note posted while the loader is up, shown once it goes
 function setStatus(text, state = "idle") {
   const el = $("#status");
   clearTimeout(statusTimer);
+  // The loader and a note never show together: while it's up, notes wait
+  // (working notes are dropped; the loader says what's happening). Errors show.
+  heldStatus = null;
+  if (text && state !== "error" && !$("#loader").hidden) {
+    if (state !== "busy") heldStatus = { text, state };
+    el.hidden = true;
+    return;
+  }
   el.dataset.state = state;
   el.lastElementChild.textContent = text;
-  // Working notes yield to the loader when it's up; others fade after a moment.
-  el.hidden = !text || (state === "busy" && !$("#loader").hidden);
+  // Notes fade after a moment; errors and progress stay.
+  el.hidden = !text;
   if (text && (state === "ready" || state === "idle")) statusTimer = setTimeout(() => { el.hidden = true; }, 2500);
   if (text && state === "hint") statusTimer = setTimeout(() => { el.hidden = true; }, 6000);
 }
@@ -585,6 +594,7 @@ let pulseFrame = 0;
 function showLoader(title, step, progress) {
   $("#loader-title").textContent = title;
   $("#loader").hidden = false;
+  $("#status").hidden = true; // a new load supersedes the last note
   $("#stage-hint").hidden = true;
   stage.classList.add("is-loading");
   updateLoader(step, progress);
@@ -605,6 +615,7 @@ function updateLoader(step, progress) {
 }
 function hideLoader() {
   $("#loader").hidden = true;
+  if (heldStatus) setStatus(heldStatus.text, heldStatus.state);
   stage.classList.remove("is-loading");
   cancelAnimationFrame(pulseFrame);
   if (map.getLayer("area-fill")) map.setPaintProperty("area-fill", "fill-opacity", 0.06);
@@ -1518,17 +1529,30 @@ function setCameraPanel(open) {
   syncCameraPanel();
   liftPreview();
 }
-// Phones: the camera and frame sheets cover the bottom of the view, so the
-// export preview moves up above them, to see the result while adjusting.
+// Phones: a bottom sheet doesn't cover the scene; the scene shrinks to the
+// space above it, so you see what you change. One resize when a sheet opens
+// or changes height, not during its slide. A full settings sheet covers the
+// screen: the scene keeps its size behind it (no resize either way).
 function liftPreview() {
-  requestAnimationFrame(() => {
-    const sheet = [cameraPanel, framePanel].find((el) => !el.hidden);
-    let cover = 0;
-    // Where the sheet ends up (it slides in, so its box is still moving): above the bottom bar.
-    if (sheet && phoneMQ.matches) cover = scene3dEl.getBoundingClientRect().bottom - ($(".rail").getBoundingClientRect().top - sheet.offsetHeight);
-    view3d?.setPreviewInset(cover);
-  });
+  requestAnimationFrame(syncSceneCover);
 }
+function openSheet() {
+  if (!phoneMQ.matches) return null;
+  if (app.dataset.sheet === "half") return $(".panel.properties");
+  return [cameraPanel, framePanel, $("#export-menu"), document.querySelector(".pin-editor.is-docked")].find((el) => el && !el.hidden) ?? null;
+}
+let sceneCover = -1;
+function syncSceneCover() {
+  if (phoneMQ.matches && app.dataset.sheet === "full") return;
+  const sheet = openSheet();
+  let cover = 0;
+  // Where the sheet ends up (it may still be sliding in): on the bottom bar.
+  if (sheet) cover = Math.max(0, Math.round(scene3dEl.parentElement.getBoundingClientRect().bottom - ($(".rail").getBoundingClientRect().top - sheet.offsetHeight)));
+  if (cover === sceneCover) return;
+  sceneCover = cover;
+  app.style.setProperty("--sheet-cover", `${cover}px`);
+}
+
 cameraBtn.addEventListener("click", () => {
   setFramePanel(false);
   setCameraPanel(cameraPanel.hidden);
@@ -1546,6 +1570,15 @@ frameBtn.addEventListener("click", () => {
   setCameraPanel(false);
   setFramePanel(framePanel.hidden);
 });
+// The scene makes room for whichever sheet opens.
+{
+  const watch = new MutationObserver(liftPreview);
+  watch.observe(app, { attributes: true, attributeFilter: ["data-sheet"] });
+  for (const el of [cameraPanel, framePanel, $("#export-menu")]) watch.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+  const sizes = new ResizeObserver(liftPreview);
+  for (const el of [cameraPanel, framePanel, $("#export-menu"), $(".panel.properties")]) sizes.observe(el);
+  phoneMQ.addEventListener("change", liftPreview);
+}
 document.addEventListener("pointerdown", (e) => {
   if (!framePanel.hidden && !e.target.closest("#frame-panel, #frame-btn")) setFramePanel(false);
 });
@@ -2671,6 +2704,7 @@ function closeMapEditor() {
   if (!ed) return;
   cancelAnimationFrame(ed.raf);
   ed.card.remove();
+  liftPreview();
 }
 // Above the pin; below it if there's no room; always inside the window.
 function placeMapEditor() {
@@ -2678,6 +2712,7 @@ function placeMapEditor() {
   const { card, lngLat, where, id } = mapEditor;
   // Phones: a bottom sheet, within thumb reach.
   card.classList.toggle("is-docked", phoneLayout.matches);
+  liftPreview();
   if (phoneLayout.matches) {
     card.hidden = false;
     card.style.left = "";

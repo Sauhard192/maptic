@@ -1638,6 +1638,12 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   .app:not([data-area-mode="on"]) :is(#map, .area-tip, .stage-tools) { display: none !important; }
   .split-handle, #fold-map, .map-strip, .scene-area-btn { display: none !important; }
   .app[data-view="3d"] :is(.scene3d, .stage-empty) { inset: 0; }
+  /* An open bottom sheet: the scene fits the space above it (main.js sets
+     --sheet-cover once the sheet opens), so changes show as you make them. */
+  .app[data-view="3d"] .scene3d { bottom: var(--sheet-cover, 0px); }
+  /* Scene buttons: a row at the bottom right, in thumb reach; they ride up
+     with an open sheet. The frame preview takes the top right. */
+  .scene3d-tools { top: auto; bottom: var(--space-3); flex-direction: row; align-items: flex-end; }
   /* Area mode: the map takes the screen to pick the area; Done goes back. */
   .app[data-area-mode="on"] #map { inset: 0; }
   .app[data-area-mode="on"] :is(.scene3d, .stage-empty) { display: none !important; }
@@ -1658,7 +1664,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
      the empty top-left, clear of the tool buttons on the right. */
   .app:not([data-area-mode="on"]) :is(.status, .loader) {
     top: var(--space-3); bottom: auto; left: var(--space-3) !important; transform: none;
-    max-width: calc(100% - 84px); text-align: left;
+    max-width: calc(64% - var(--space-6)); text-align: left;
   }
 
   /* Map tools: one row of icons; Export moves to the bottom bar; pinch zooms. */
@@ -1729,7 +1735,9 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   }
   /* Camera and frame sheets stay short, so the view (and its preview) shows above them. */
   .camera-panel, .frame-panel { max-height: 50dvh; }
-  .export-preview { z-index: 11; transition: top 0.26s var(--ease-enter); }
+  .export-preview { z-index: 4; }
+  /* At the top right, the ratio tag hangs below the preview, not off the top. */
+  .export-preview-label { bottom: auto; top: calc(100% + 4px); }
   /* Export has its own, larger preview; the settings sheet covers the view. */
   .app:has(#export-menu:not([hidden])) .export-preview,
   .app:is([data-sheet="half"], [data-sheet="full"]) .export-preview { display: none; }
