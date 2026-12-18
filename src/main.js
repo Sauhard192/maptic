@@ -10,7 +10,7 @@ import { loadElevation, gridToLngLat, sampleGrid, lonToX, latToY, TERRARIUM_URL 
 import { fetchPeaks, findSummits } from "./peaks.js";
 import { smoothGrid, traceContours, countLevels } from "./contours.js";
 import { attachOverlayScrollbar } from "./overlay-scrollbar.js";
-import { exportSvg, exportPng, exportGeoJson, download } from "./export.js";
+import { exportSvg, exportPng, exportGeoJson, download, buildSvg } from "./export.js";
 import { createSelect, initTooltips, INFO_ICON } from "./ui.js";
 import { recent } from "./recent.js";
 import { ICONS, PIN_COLOURS, iconUrl, readIconFile, parseCoordinates } from "./pins.js";
@@ -45,6 +45,8 @@ const settings = {
   peakHeights: true,
   peakMin: null, // metres; null = lowest in the area
   peakMax: null,
+  sceneColours: true, // the flat map (on the map and in export) takes the scene's line colour
+  mapContours: true, // contours drawn on the map, to look around
 };
 const DEFAULTS = structuredClone(settings);
 // UI / working state.
@@ -121,6 +123,7 @@ map.on("load", () => {
   });
   map.addSource("contours", { type: "geojson", data: empty });
   map.addSource("area", { type: "geojson", data: empty });
+  map.addSource("footprint", { type: "geojson", data: empty });
   map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": "#2f7bff", "fill-opacity": 0.06 } });
   map.addLayer({
     id: "contour-lines",
@@ -183,6 +186,10 @@ map.on("load", () => {
     source: "area",
     paint: { "line-color": "#2f7bff", "line-width": 1.5, "line-dasharray": [3, 2] },
   });
+  // Camera footprint: what the scene's camera sees, and where it stands.
+  map.addLayer({ id: "footprint-view", type: "fill", source: "footprint", filter: ["==", ["get", "kind"], "view"], paint: { "fill-color": "#1d1b1f", "fill-opacity": 0.1 } });
+  map.addLayer({ id: "footprint-edge", type: "line", source: "footprint", filter: ["==", ["get", "kind"], "view"], paint: { "line-color": "#1d1b1f", "line-width": 1.75, "line-opacity": 0.9, "line-dasharray": [2, 1.5] } });
+  map.addLayer({ id: "footprint-camera", type: "circle", source: "footprint", filter: ["==", ["get", "kind"], "camera"], paint: { "circle-radius": 5, "circle-color": "#1d1b1f", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
   // Anything set before the style finished loading.
   if (ui.area) map.getSource("area").setData(areaPolygon(ui.area));
   if (ui.geojson) map.getSource("contours").setData(ui.geojson);
@@ -315,19 +322,17 @@ const tips = (() => {
     show,
     done,
     in3D,
-    areaPicked() {
-      if (viewNow() === "map") setTimeout(() => show("area3d", "Switch to 3D to see this area in relief", document.querySelector('.rail-tab[data-view="3d"]')), 1500);
-    },
+    areaPicked() {},
     arrived(stage) {
       done("fly");
       if (stage === 2) show("ground", "Drag to look around · zoom out or double-tap to go back up");
       else if (cur?.k === "ground") done("ground"); // went back up, as it said
     },
-    // On the 2D map with nothing picked: point at drawing.
-    in2D() {
+    // The map opened with nothing picked: point at drawing.
+    onMap() {
       if (ui.area) return;
       if (!seen("pick")) localStorage.setItem(key("pick"), "1"); // they followed it here
-      setTimeout(() => { if (!ui.area && viewNow() === "map") show("draw", `${matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} here, then drag on the map to pick your area`, $("#draw-btn")); }, 400);
+      setTimeout(() => { if (!ui.area && $("#draw-btn").offsetWidth) show("draw", `${matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} here, then drag on the map to pick your area`, $("#draw-btn")); }, 400);
     },
     leftView() { clearTimeout(hunt); if (cur && cur.k !== "keep") close(); },
   };
@@ -491,20 +496,23 @@ function showAreaTip() {
 }
 map.on("move", placeAreaTip);
 $("#empty3d-view").addEventListener("click", () => {
+  // Phones: the map isn't on screen, so open it to pick from.
+  if (!map.getContainer().offsetWidth) { openMap(); return; }
   setTool("pan");
   useCurrentView();
   showAreaTip();
 });
-// Or go to the 2D map, ready to draw (beside it on wide screens, instead of it on phones).
-$("#empty3d-draw").addEventListener("click", async () => {
+// Or draw on the map (beside the scene on wide screens, in Area mode on phones).
+$("#empty3d-draw").addEventListener("click", () => {
   tips.done("pick");
-  if (!map.getContainer().offsetWidth) await setView("map");
+  openMap();
   setTool("select");
 });
 
 /* ---------- Map toolbar menus (Create contours, Export) ---------- */
 const menus = [
   { button: $("#export-btn"), menu: $("#export-menu") },
+  { button: $("#layers-btn"), menu: $("#layers-menu") },
 ];
 function closeMenus(except) {
   for (const m of menus) {
@@ -900,8 +908,11 @@ function heightRange() {
   return [lo, hi > lo ? hi : lo + 1];
 }
 
+// The flat map's colour: the scene's, or the classic map colour.
+const flatStyle = () => (settings.sceneColours ? settings3d : settings);
 function colorFor(level) {
-  if (!settings.byHeight) return settings.color;
+  const style = flatStyle();
+  if (!style.byHeight) return style.color;
   const [lo, hi] = heightRange();
   return rampColor((level - lo) / (hi - lo));
 }
@@ -912,10 +923,10 @@ function heightColor(level) {
   return rampColor((level - lo) / (hi - lo));
 }
 
-// The map and the 3D view each have their own line colour; widths are shared.
-// The Style swatches edit the colour of the view that's open.
+// One line colour, the scene's: the Style swatches edit it. (settings.color is
+// the classic map colour the flat map uses when "Use scene colours" is off.)
 function activeLineStyle() {
-  return app.dataset.view === "3d" ? settings3d : settings;
+  return settings3d;
 }
 
 function push3DStyle() {
@@ -932,8 +943,9 @@ function applyContourStyle() {
   syncSwatches();
   push3DStyle();
   if (!map.getLayer("contour-lines")) return;
-  let color = settings.color;
-  if (settings.byHeight) {
+  const flat = flatStyle();
+  let color = flat.color;
+  if (flat.byHeight) {
     const [lo, hi] = heightRange();
     color = ["interpolate", ["linear"], ["get", "elev"]];
     RAMP.forEach((c, i) => color.push(lo + ((hi - lo) * i) / (RAMP.length - 1), c));
@@ -941,7 +953,8 @@ function applyContourStyle() {
   map.setPaintProperty("contour-lines", "line-color", color);
   map.setPaintProperty("contour-lines", "line-width", ["case", ["get", "index"], settings.indexWidth, settings.width]);
   map.setPaintProperty("contour-labels", "text-color", color);
-  map.setLayoutProperty("contour-labels", "visibility", settings.labels ? "visible" : "none");
+  map.setLayoutProperty("contour-lines", "visibility", settings.mapContours ? "visible" : "none");
+  map.setLayoutProperty("contour-labels", "visibility", settings.mapContours && settings.labels ? "visible" : "none");
   map.setFilter("contour-labels", settings.indexEvery > 0 ? ["==", ["get", "index"], true] : null);
 }
 
@@ -984,6 +997,8 @@ const NEEDS = {
   peaks: loadPeaks,
   peakNames: applyPeaks,
   peakHeights: applyPeaks,
+  sceneColours: () => { applyContourStyle(); updateExportPreview(); },
+  mapContours: applyContourStyle,
 };
 
 for (const el of document.querySelectorAll(".info")) el.innerHTML = INFO_ICON;
@@ -1183,6 +1198,7 @@ function sync3D() {
     { newArea, camera: newArea ? savedCamera : null },
   );
   if (newArea) savedCamera = null;
+  setTimeout(updateFootprint, 60);
   push3DPeaks();
 }
 
@@ -1217,6 +1233,7 @@ async function ensureView3D() {
     push3DStyle();
     view3d.onCameraChange(syncCompass);
     view3d.onCameraChange(() => saveState());
+    view3d.onCameraChange(updateFootprint);
     sync3D();
     push3DPeaks();
     return view3d;
@@ -1224,35 +1241,91 @@ async function ensureView3D() {
   return view3dLoading;
 }
 
-async function setView(view) {
-  app.dataset.view = view;
+async function setView() {
+  app.dataset.view = "3d";
   closeMapEditor();
-  for (const tab of document.querySelectorAll(".rail-tab")) {
-    tab.setAttribute("aria-pressed", String(tab.dataset.view === view));
-  }
   closeMenus();
-  syncSwatches(); // the Style colour now belongs to this view
-  placeContourFields();
+  syncSwatches();
   queueMicrotask(syncResets);
-  map.resize(); // the map shares the stage with the 3D view in the 3D tab
-  if (view === "3d") {
-    update3DEmpty();
-    const v = await ensureView3D();
-    if (app.dataset.view === "3d") { update3DEmpty(); v.show(); tips.in3D(); }
-    // First visit on a touch screen: how to move around.
-    if (matchMedia("(pointer: coarse)").matches && !localStorage.getItem("maptic:hint3d")) {
-      localStorage.setItem("maptic:hint3d", "1");
-      setStatus("Drag to turn · pinch to zoom · double-tap a pin to go there", "hint");
-    }
-  } else {
-    view3d?.hide();
-    update3DEmpty();
-    tips.leftView();
-    tips.in2D();
+  map.resize();
+  update3DEmpty();
+  const v = await ensureView3D();
+  update3DEmpty();
+  v.show();
+  tips.in3D();
+  // First visit on a touch screen: how to move around.
+  if (matchMedia("(pointer: coarse)").matches && !localStorage.getItem("maptic:hint3d")) {
+    localStorage.setItem("maptic:hint3d", "1");
+    setStatus("Drag to turn · pinch to zoom · double-tap a pin to go there", "hint");
   }
 }
-for (const tab of document.querySelectorAll(".rail-tab")) {
-  tab.addEventListener("click", () => setView(tab.dataset.view));
+
+/* ---------- The map: beside the scene, or folded away ----------
+   Wide screens: the map sits beside the scene as its companion and can fold
+   to a thin strip. Phones: it opens over the scene in Area mode. */
+const phoneMQ = matchMedia("(max-width: 760px)");
+let footprintFrame = 0;
+const FOLD_KEY = "maptic:mapFolded";
+function setMapFolded(folded, save = true) {
+  app.dataset.map = folded ? "folded" : "open";
+  if (save) localStorage.setItem(FOLD_KEY, folded ? "1" : "0");
+  if (folded) closeMenus();
+  requestAnimationFrame(() => map.resize().redraw());
+  updateFootprint();
+}
+{
+  const saved = localStorage.getItem(FOLD_KEY);
+  // Tablets start with the map folded, so the scene has room.
+  setMapFolded(saved == null ? matchMedia("(max-width: 1024px)").matches : saved === "1", false);
+}
+function setAreaMode(on) {
+  app.dataset.areaMode = on ? "on" : "off";
+  $("#nav-area")?.setAttribute("aria-pressed", String(on));
+  closeMenus();
+  if (!on) setTool("pan");
+  requestAnimationFrame(() => map.resize().redraw());
+  if (on) tips.onMap();
+}
+setAreaMode(false);
+// Brings the map on screen: unfolds it, or opens Area mode on phones.
+function openMap() {
+  if (phoneMQ.matches) setAreaMode(true);
+  else if (app.dataset.map === "folded") setMapFolded(false);
+  if (!phoneMQ.matches) tips.onMap();
+}
+$("#fold-map").addEventListener("click", () => setMapFolded(true));
+$("#map-strip").addEventListener("click", () => setMapFolded(false));
+$("#scene-area-btn").addEventListener("click", openMap);
+$("#area-done-btn").addEventListener("click", () => setAreaMode(false));
+phoneMQ.addEventListener("change", () => { if (!phoneMQ.matches) setAreaMode(false); requestAnimationFrame(() => map.resize()); });
+
+// Camera footprint: where the 3D camera stands and what it looks at, on the map.
+function updateFootprint() {
+  cancelAnimationFrame(footprintFrame);
+  footprintFrame = requestAnimationFrame(() => {
+    const src = map.getSource("footprint");
+    if (!src) return;
+    const grid = ui.result?.grid;
+    const f = grid && ui.area ? view3d?.getFootprint() : null;
+    if (!f) { src.setData(empty); return; }
+    const dx = f.target.gx - f.cam.gx;
+    const dy = f.target.gy - f.cam.gy;
+    const dist = Math.hypot(dx, dy);
+    if (!(dist > 0)) { src.setData(empty); return; }
+    // The wedge reaches past the target, as far as the view looks.
+    const reach = dist * 1.6;
+    const a = Math.atan2(dy, dx);
+    const half = Math.min(f.hfov / 2, 1.2);
+    const at = (ang) => gridToLngLat(grid, f.cam.gx + Math.cos(ang) * reach, f.cam.gy + Math.sin(ang) * reach);
+    const cam = gridToLngLat(grid, f.cam.gx, f.cam.gy);
+    src.setData({
+      type: "FeatureCollection",
+      features: [
+        { type: "Feature", properties: { kind: "view" }, geometry: { type: "Polygon", coordinates: [[cam, at(a - half), at(a + half), cam]] } },
+        { type: "Feature", properties: { kind: "camera" }, geometry: { type: "Point", coordinates: cam } },
+      ],
+    });
+  });
 }
 
 // 3D settings
@@ -1349,7 +1422,7 @@ $("#export-btn").addEventListener("click", syncExportFrame); // the view may hav
 // First 3D export: point out the frame shapes (once the menu is open).
 $("#export-btn").addEventListener("click", () => {
   if (app.dataset.view !== "3d") return;
-  setTimeout(() => { if (!$("#export-menu").hidden) tips.show("frame", "Pick a frame shape for the export", $("#export-menu"), "right"); }, 60);
+  setTimeout(() => { if (!$("#export-menu").hidden && exportKind === "3d") tips.show("frame", "Pick a frame shape for the export", $("#export-menu"), "right"); }, 60);
 });
 const patternSelect = createSelect($("#pattern-select"), {
   label: "ditherPattern-label",
@@ -1362,12 +1435,6 @@ const patternSelect = createSelect($("#pattern-select"), {
     saveState();
   },
 });
-// The contour controls: their own section on the map, inside 3D view in 3D.
-function placeContourFields() {
-  const fields = $("#contour-fields");
-  const home = app.dataset.view === "3d" ? $("#contour-slot") : $("#section-contour");
-  if (fields.parentElement !== home) home.append(fields);
-}
 lineStyleGroup.addEventListener("click", (e) => {
   const b = e.target.closest("[data-value]");
   if (!b) return;
@@ -1617,7 +1684,7 @@ function setSplit(pct, save = true) {
   // drawing a frame later shows it blank for a moment (flicker).
   resizeFrame = requestAnimationFrame(() => map.resize().redraw()); // the 3D view follows by itself
 }
-let wantedSplit = Number(localStorage.getItem(SPLIT_KEY)) || 50;
+let wantedSplit = Number(localStorage.getItem(SPLIT_KEY)) || 37; // the scene leads; the map is its companion
 setSplit(wantedSplit, false);
 // Keep the panels within their limits as the window changes size.
 new ResizeObserver(() => setSplit(wantedSplit, false)).observe(stageEl);
@@ -1640,7 +1707,7 @@ const endSplitDrag = () => {
 };
 splitHandle.addEventListener("pointerup", endSplitDrag);
 splitHandle.addEventListener("lostpointercapture", endSplitDrag);
-splitHandle.addEventListener("dblclick", () => setSplit((wantedSplit = 50)));
+splitHandle.addEventListener("dblclick", () => setSplit((wantedSplit = 37)));
 splitHandle.addEventListener("keydown", (e) => {
   const now = Number(splitHandle.getAttribute("aria-valuenow"));
   const back = phoneQuery.matches ? "ArrowUp" : "ArrowLeft";
@@ -1686,10 +1753,47 @@ function exportName() {
   return typed || defaultExportName();
 }
 
+// 3D scene or Flat map: the menu shows the options for the one picked.
+let exportKind = "3d";
+let lastPane = "3d"; // the pane last worked in, on wide screens
+map.getContainer().addEventListener("pointerdown", () => { lastPane = "flat"; }, { capture: true });
+scene3dEl.addEventListener("pointerdown", () => { lastPane = "3d"; }, { capture: true });
+function setExportKind(kind) {
+  exportKind = kind;
+  exportMenu.dataset.kind = kind;
+  for (const b of exportMenu.querySelectorAll(".export-kind [data-kind]")) b.setAttribute("aria-pressed", String(b.dataset.kind === kind));
+  exportNameInput.placeholder = defaultExportName();
+  updateExportPreview();
+}
+for (const b of exportMenu.querySelectorAll(".export-kind [data-kind]")) {
+  b.addEventListener("click", () => setExportKind(b.dataset.kind));
+}
+// Flat map preview: the same SVG the export makes, small.
+let previewUrl = null;
+function updateExportPreview() {
+  if (exportMenu.hidden || exportKind !== "flat" || !ui.result) return;
+  const svg = buildSvg(ui.result, flatExportStyle());
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  $("#flat-preview").src = previewUrl;
+}
+function flatExportStyle() {
+  return {
+    colorFor,
+    width: settings.width,
+    indexWidth: settings.indexWidth,
+    peaks: settings.peaks ? peaksOnGrid(visiblePeaks().shown) : [],
+    peakNames: settings.peakNames,
+    peakHeights: settings.peakHeights,
+    pins: pinsOnGrid(),
+    routes: routesOnGrid(),
+  };
+}
+
 // Refresh the suggestion each time the menu opens.
 $("#export-btn").addEventListener("click", () => {
   if (exportMenu.hidden) return;
-  exportNameInput.placeholder = defaultExportName();
+  setExportKind(phoneMQ.matches ? "3d" : lastPane);
   // Not on touch screens: focusing would pop up the keyboard over the formats.
   if (!matchMedia("(pointer: coarse)").matches) exportNameInput.focus();
 });
@@ -1702,20 +1806,10 @@ exportMenu.addEventListener("click", async (e) => {
   const item = e.target.closest("[data-export]");
   if (!item || !ui.result) return;
   closeMenus();
-  const grid = ui.result.grid;
-  const peaks = settings.peaks ? peaksOnGrid(visiblePeaks().shown) : [];
-  const style = {
-    colorFor,
-    width: settings.width,
-    indexWidth: settings.indexWidth,
-    peaks,
-    peakNames: settings.peakNames,
-    peakHeights: settings.peakHeights,
-    pins: pinsOnGrid(),
-    routes: routesOnGrid(),
-  };
+  const style = flatExportStyle();
+  const peaks = style.peaks;
   const name = exportName();
-  if (app.dataset.view === "3d") {
+  if (exportKind === "3d") {
     if (item.dataset.export === "png" && view3d) {
       setStatus("Rendering the 3D view…", "busy");
       await nextFrame(); // let the status show before the heavy render
@@ -1886,7 +1980,7 @@ function showCoordinates(c) {
       searchResults.hidden = true;
       searchInput.value = "";
       setPlacePin(null);
-      if (!map.getContainer().offsetWidth) setView("map");
+      openMap();
       addPin({ lat: c.lat, lng: c.lon });
       map.easeTo({ center: [c.lon, c.lat], zoom: Math.max(map.getZoom(), 12), duration: 900 });
     }, PIN_ICON),
@@ -1899,6 +1993,25 @@ function flyToPlace(place) {
   searchInput.value = place.name;
   setPlacePin(place);
   const b = place.bounds;
+  const lon = Number.isFinite(place.lon) ? place.lon : (b.west + b.east) / 2;
+  const lat = Number.isFinite(place.lat) ? place.lat : (b.south + b.north) / 2;
+  const a = ui.area;
+  const inArea = !!a && !!ui.result && lon >= a.west && lon <= a.east && lat >= a.south && lat <= a.north;
+  // Inside the area: the scene goes there too.
+  if (inArea && view3d) {
+    const g = ui.result.grid;
+    const gx = lonToX(lon) * g.scale - g.px0 - 0.5;
+    const gy = latToY(lat) * g.scale - g.py0 - 0.5;
+    view3d.flyTo({ id: `place:${lon},${lat}`, gx, gy });
+  }
+  // Phones show the scene: outside the area, open the map so the result is in sight.
+  if (!map.getContainer().offsetWidth) {
+    if (inArea) { setStatus(`${place.name} is in your area: open Area to keep it as a pin`, "hint"); return; }
+    openMap();
+    requestAnimationFrame(() => map.fitBounds([[b.west, b.south], [b.east, b.north]], { padding: 60, maxZoom: 14, duration: 0 }));
+    setStatus(`${place.name} is outside your area: Use this view to move the area here`, "hint");
+    return;
+  }
   map.fitBounds([[b.west, b.south], [b.east, b.north]], { padding: 60, maxZoom: 14, duration: 1200 });
 }
 
@@ -2173,12 +2286,8 @@ function setLineColour(style, def) {
   applyContourStyle();
 }
 addOption(rowOf($("#swatches")), "line colour", {
-  isDefault: () => {
-    const style = activeLineStyle();
-    const def = app.dataset.view === "3d" ? DEFAULTS3D : DEFAULTS;
-    return style.byHeight === def.byHeight && style.color.toLowerCase() === def.color.toLowerCase();
-  },
-  reset: () => setLineColour(activeLineStyle(), app.dataset.view === "3d" ? DEFAULTS3D : DEFAULTS),
+  isDefault: () => settings3d.byHeight === DEFAULTS3D.byHeight && settings3d.color.toLowerCase() === DEFAULTS3D.color.toLowerCase(),
+  reset: () => setLineColour(settings3d, DEFAULTS3D),
 });
 // 3D background.
 addOption(rowOf($("#bg-swatches")), "background", {
@@ -2737,7 +2846,6 @@ function restoreState() {
     if (state.pin) { setPlacePin(state.pin); searchInput.value = state.pin.name; }
     if (state.pinStyle) pinStyle = state.pinStyle;
     savedCamera = state.camera ?? null;
-    if (state.view && state.view !== app.dataset.view) setView(state.view);
   } finally {
     restoring = false;
     syncResets();
@@ -2856,33 +2964,15 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
   stepHistory(k === "y" || e.shiftKey ? 1 : -1);
 });
-// Export belongs to the view it exports: over the 3D view in the 3D tab,
-// over the map in 2D. Phones export from the bottom bar instead.
-{
-  const wrap = $(".export-wrap");
-  const home = wrap.parentElement;
-  const anchor = wrap.nextSibling;
-  const phoneNow = matchMedia("(max-width: 760px)");
-  const place = () => {
-    const in3d = app.dataset.view === "3d" && !phoneNow.matches;
-    const target = in3d ? $("#scene3d-export") : home;
-    if (wrap.parentElement === target) return;
-    if (in3d) target.append(wrap);
-    else home.insertBefore(wrap, anchor);
-  };
-  new MutationObserver(place).observe(app, { attributes: true, attributeFilter: ["data-view"] });
-  phoneNow.addEventListener("change", place);
-  place();
-}
 restoreState();
-// 3D is the first page: start it up when that's where we are.
-if (app.dataset.view === "3d" && !view3d) setView("3d");
+// The scene is the one place: start it up.
+setView();
 // First visit, nothing picked yet: where to start.
 if (!ui.area) setTimeout(() => {
   if (ui.area) return;
   const empty = $(".stage-empty-actions");
-  // Phones show one view at a time: send them to the 2D map first.
-  if (matchMedia("(max-width: 760px)").matches && app.dataset.view === "3d") tips.show("pick", "Start here: pick an area on the 2D map", $('.rail-tab[data-view="map"]'));
+  // Phones: the map opens from Area.
+  if (phoneMQ.matches) tips.show("pick", "Start here: pick an area on the map", $("#nav-area"));
   else if (empty.offsetWidth) tips.show("pick", "Start here: pick the area you want in 3D", empty, "below");
   else if ($("#draw-btn").offsetWidth) tips.show("pick", "Start here: draw the area you want", $("#draw-btn"));
 }, 1200);
@@ -2915,7 +3005,9 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
 /* ---------- Phone: bottom bar and settings sheet ---------- */
 {
   const phone = matchMedia("(max-width: 760px)");
-  const navSettings = $("#nav-settings");
+  const navPlaces = $("#nav-places");
+  const navStyle = $("#nav-style");
+  const navArea = $("#nav-area");
   const navExport = $("#nav-export");
   const exportBtn = $("#export-btn");
   const panel = $("#settings-panel");
@@ -2923,25 +3015,29 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const STATES = ["closed", "half", "full"];
   app.dataset.sheet = "closed";
 
-  function setSheet(state) {
+  // One sheet, two homes: Places (peaks, pins, routes) and Style (the scene's look).
+  function setSheet(state, group = app.dataset.sheetFor || "style") {
     app.dataset.sheet = state;
-    navSettings.setAttribute("aria-pressed", String(state !== "closed"));
+    app.dataset.sheetFor = group;
+    navPlaces.setAttribute("aria-pressed", String(state !== "closed" && group === "places"));
+    navStyle.setAttribute("aria-pressed", String(state !== "closed" && group === "style"));
     if (state !== "closed") {
       closeMenus();
       setCameraPanel(false);
       setFramePanel(false);
+      setAreaMode(false);
       buildChips();
+      panel.scrollTop = 0;
     }
   }
-  navSettings.addEventListener("click", () => setSheet(app.dataset.sheet === "closed" ? "half" : "closed"));
+  const toggleSheet = (group) => setSheet(app.dataset.sheet !== "closed" && app.dataset.sheetFor === group ? "closed" : "half", group);
+  navPlaces.addEventListener("click", () => toggleSheet("places"));
+  navStyle.addEventListener("click", () => toggleSheet("style"));
+  navArea.addEventListener("click", () => {
+    setSheet("closed");
+    setAreaMode(app.dataset.areaMode !== "on");
+  });
   $("#sheet-close").addEventListener("click", () => setSheet("closed"));
-  // Tapping the view you're on closes the sheet, to see all of it.
-  for (const tab of document.querySelectorAll(".rail-tab")) {
-    tab.addEventListener("click", () => {
-      if (phone.matches && tab.getAttribute("aria-pressed") === "true" && app.dataset.sheet !== "closed" && tab.dataset.view === app.dataset.view) setSheet("closed");
-      else if (app.dataset.sheet !== "closed") queueMicrotask(buildChips); // sections differ per view
-    });
-  }
 
   // Grip: drag up for taller, down for shorter or closed; a tap toggles half/full.
   {
@@ -2959,9 +3055,9 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
     grip.addEventListener("pointercancel", () => { y0 = null; });
   }
 
-  // Chips: one per section shown in this view; a tap scrolls to it (and opens it).
+  // Chips: one per section in this sheet; a tap scrolls to it (and opens it).
   function buildChips() {
-    const sections = [...panel.querySelectorAll(".property-section")].filter((s) => s.offsetParent !== null || getComputedStyle(s).display !== "none");
+    const sections = [...panel.querySelectorAll(".property-section")].filter((s) => getComputedStyle(s).display !== "none");
     chips.replaceChildren();
     for (const sec of sections) {
       const toggle = sec.querySelector(".section-toggle");
@@ -2984,6 +3080,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
       return;
     }
     setSheet("closed");
+    setAreaMode(false);
     exportBtn.click();
   });
   const syncExport = () => { navExport.classList.toggle("is-unavailable", exportBtn.disabled); };
@@ -2992,6 +3089,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
 
   // Popovers in the 3D corner close the sheet (they open above the bar too).
   for (const id of ["#camera-btn", "#frame-btn", "#pin-add"]) $(id).addEventListener("click", () => { if (phone.matches) setSheet("closed"); });
+  // Adding a pin from the Places sheet: tap the land in the scene.
 
   // The bar's height, for sheets that sit above it.
   new ResizeObserver(() => app.style.setProperty("--nav-h", `${$(".rail").offsetHeight}px`)).observe($(".rail"));

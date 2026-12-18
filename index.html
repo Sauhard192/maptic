@@ -45,6 +45,35 @@
               <button class="menu-item" role="menuitem" data-proxy="help-btn">Help and shortcuts</button>
             </div>
           </div>
+          <div class="menu-wrap export-wrap">
+            <button class="ui-button ui-button--primary export-button" id="export-btn" aria-haspopup="menu" aria-expanded="false" disabled>
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+              <span>Export</span>
+            </button>
+            <div class="menu export-menu" id="export-menu" role="menu" data-kind="3d" hidden>
+              <div class="choices export-kind" role="group" aria-label="What to export">
+                <button type="button" class="choice-option" data-kind="3d" aria-pressed="true">3D scene</button>
+                <button type="button" class="choice-option" data-kind="flat" aria-pressed="false">Flat map</button>
+              </div>
+              <div class="flat-preview flat-only"><img id="flat-preview" alt="Preview of the flat map" /></div>
+              <label class="switch-label flat-only export-scene-colours">
+                <span class="field-label"><span>Use scene colours</span><button type="button" class="info" aria-label="About scene colours" data-tip="On: the flat map uses the scene's line colour. Off: the classic map colour, which suits a light background."></button></span>
+                <input type="checkbox" data-setting="sceneColours" checked />
+              </label>
+              <div class="export-name">
+                <label for="export-name">File name</label>
+                <input id="export-name" type="text" spellcheck="false" autocomplete="off" />
+                <small id="export-name-hint">Leave empty to use the suggested name.</small>
+              </div>
+              <div class="export-frame scene-only" role="group" aria-labelledby="export-frame-label">
+                <span class="export-frame-label" id="export-frame-label">Frame</span>
+                <div class="export-frame-grid" id="export-frame-grid"></div>
+              </div>
+              <button class="menu-item" role="menuitem" data-export="svg">SVG <small class="flat-only">Vector lines</small><small class="scene-only">The 3D view as vector lines</small></button>
+              <button class="menu-item" role="menuitem" data-export="png">PNG <small class="flat-only">Image, 3200 px wide</small><small class="scene-only" id="png-size-hint">The 3D view, 3200 px</small></button>
+              <button class="menu-item flat-only" role="menuitem" data-export="geojson">GeoJSON <small>For GIS tools</small></button>
+            </div>
+          </div>
           <div class="help-wrap">
             <button type="button" class="ui-button ui-button--tertiary icon-button" id="help-btn" aria-label="Help and shortcuts" aria-expanded="false" aria-controls="help-panel" data-tip="Help and shortcuts">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M6.25 6.25a1.75 1.75 0 1 1 2.5 1.6c-.5.25-.75.6-.75 1.15v.25" /><circle cx="8" cy="11.25" r=".4" /></svg>
@@ -78,21 +107,20 @@
         </div>
       </header>
 
-      <nav class="rail" aria-label="Views">
-        <button type="button" class="rail-tab" data-view="3d" aria-pressed="true">
-          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 12.5 5.5 6l2.5 3.5L10.5 5l4 7.5zM3 10c1.5-.6 3-.6 4.5 0s3 .6 4.5 0" /></svg>
-          <span>3D</span>
+      <nav class="rail phone-only" aria-label="Tools">
+        <button type="button" class="nav-tab" id="nav-area" aria-pressed="false">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-2h2M11.5 3.5h2v2M13.5 10.5v2h-2M4.5 12.5h-2v-2" /></svg>
+          <span>Area</span>
         </button>
-        <button type="button" class="rail-tab" data-view="map" aria-pressed="false">
-          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2 4.5v8.5L6 11.5l4 1.5 4-1.5V3l-4 1.5zM6 3v8.5M10 4.5V13" /></svg>
-          <span>2D</span>
+        <button type="button" class="nav-tab" id="nav-places" aria-pressed="false" aria-controls="settings-panel">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.6 4.5-8a4.5 4.5 0 0 0-9 0c0 3.4 4.5 8 4.5 8Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
+          <span>Places</span>
         </button>
-        <!-- Phones: the rail is the bottom bar, with settings and export too. -->
-        <button type="button" class="nav-tab phone-only" id="nav-settings" aria-pressed="false" aria-controls="settings-panel">
+        <button type="button" class="nav-tab" id="nav-style" aria-pressed="false" aria-controls="settings-panel">
           <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" /><circle cx="10" cy="4.5" r="1.5" /><circle cx="6" cy="11.5" r="1.5" /></svg>
-          <span>Settings</span>
+          <span>Style</span>
         </button>
-        <button type="button" class="nav-tab phone-only" id="nav-export" aria-haspopup="menu">
+        <button type="button" class="nav-tab" id="nav-export" aria-haspopup="menu">
           <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
           <span>Export</span>
         </button>
@@ -100,9 +128,15 @@
 
       <main class="stage">
         <div id="map"></div>
+        <button type="button" class="map-strip" id="map-strip" aria-label="Show the map" data-tip="Show the map">
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>
+          <span>Map</span>
+        </button>
         <div class="scene3d" id="scene3d" hidden>
-          <!-- Export 3D sits here, over the 3D view, while the 3D tab is open (not on phones). -->
-          <div class="scene3d-export" id="scene3d-export"></div>
+          <button type="button" class="ui-button ui-button--secondary scene-area-btn" id="scene-area-btn" data-tip="Show the map to change the area">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-2h2M11.5 3.5h2v2M13.5 10.5v2h-2M4.5 12.5h-2v-2" /></svg>
+            Area
+          </button>
           <div class="scene3d-tools">
             <button type="button" class="ui-button ui-button--secondary icon-button" id="pin3d-btn" aria-pressed="false" aria-label="Add a pin" data-tip="Add a pin: tap the land">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.6 4.5-8a4.5 4.5 0 0 0-9 0c0 3.4 4.5 8 4.5 8Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
@@ -167,7 +201,7 @@
         <div class="stage-empty" id="empty3d" hidden>
           <span class="empty-art-slot"></span>
           <p class="stage-empty-title">No area yet</p>
-          <p class="stage-empty-text">Search a place, then draw an area on the 2D map or use what's on screen. Its contours appear here in 3D.</p>
+          <p class="stage-empty-text">Search a place, then draw an area on the map or use what's on screen. Its contours appear here in 3D.</p>
           <div class="stage-empty-actions">
             <button type="button" class="ui-button ui-button--primary" id="empty3d-view">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5V3a1 1 0 0 1 1-1h2.5M10.5 2H13a1 1 0 0 1 1 1v2.5M14 10.5V13a1 1 0 0 1-1 1h-2.5M5.5 14H3a1 1 0 0 1-1-1v-2.5" /></svg>
@@ -175,12 +209,12 @@
             </button>
             <button type="button" class="ui-button ui-button--secondary" id="empty3d-draw">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="2 1.6" /></svg>
-              Draw on 2D map
+              Draw on the map
             </button>
           </div>
         </div>
         <div class="area-tip" id="area-tip" role="status" hidden>Contours from this area</div>
-        <div class="split-handle view3d-only" id="split-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize map and 3D view" data-tip="Drag to resize" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
+        <div class="split-handle" id="split-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the map and the scene" data-tip="Drag to resize" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
         <div class="stage-tools">
           <button class="ui-button ui-button--secondary tool-button" id="draw-btn" aria-pressed="false" aria-label="Draw an area" data-tip="Drag a rectangle on the map">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="2 1.5" /></svg>
@@ -193,29 +227,47 @@
           <button class="ui-button ui-button--secondary icon-button" id="pin-btn" aria-pressed="false" aria-label="Add a pin" data-tip="Add a pin: click the map">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.6 4.5-8a4.5 4.5 0 0 0-9 0c0 3.4 4.5 8 4.5 8Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
           </button>
+          <div class="menu-wrap layers-wrap">
+            <button class="ui-button ui-button--secondary icon-button" id="layers-btn" aria-label="Map layers" aria-haspopup="dialog" aria-expanded="false" data-tip="Map layers">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m8 2.5 6 3-6 3-6-3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3" /></svg>
+            </button>
+            <div class="menu layers-menu stack" id="layers-menu" role="dialog" aria-label="Map layers" hidden>
+              <label class="switch-label">
+                <span class="field-label"><span>Contours on the map</span><button type="button" class="info" aria-label="About contours on the map" data-tip="The flat contours over roads and names, to look around. It's also what Flat map exports."></button></span>
+                <input type="checkbox" data-setting="mapContours" checked />
+              </label>
+              <div class="layers-slot stack" id="layers-slot">
+          <div class="field">
+          <div class="field-label"><span id="basemap-label">Background map</span></div>
+          <div class="basemap-cards" role="group" aria-labelledby="basemap-label" data-setting="basemap">
+            <button class="basemap-card" data-value="map" aria-pressed="false">
+              <img class="basemap-thumb" alt="" draggable="false" />
+              <span>Map</span>
+            </button>
+            <button class="basemap-card" data-value="muted" aria-pressed="true">
+              <img class="basemap-thumb basemap-thumb--muted" alt="" draggable="false" />
+              <span>Muted</span>
+            </button>
+          </div>
+          </div>
+          <label class="switch-label">
+            <span class="field-label">
+              <span>Terrain shading</span>
+            </span>
+            <input type="checkbox" data-setting="hillshade" />
+          </label>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="ui-button ui-button--secondary icon-button" id="fold-map" aria-label="Hide the map" data-tip="Hide the map: more room for the scene">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4" /></svg>
+          </button>
           <button class="ui-button ui-button--secondary icon-button" id="clear-area" aria-label="Start over" data-tip="Start over: clear the area and its contours" hidden>
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6.5 4.5V3a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v1.5M4 4.5l.6 8.6a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.6M6.75 7v4.5M9.25 7v4.5" /></svg>
           </button>
-          <div class="menu-wrap export-wrap">
-            <button class="ui-button ui-button--primary export-button" id="export-btn" aria-haspopup="menu" aria-expanded="false" disabled>
-              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
-              <span>Export<span class="map-only"> map</span><span class="view3d-only"> 3D</span></span>
-            </button>
-            <div class="menu export-menu" id="export-menu" role="menu" hidden>
-              <div class="export-name">
-                <label for="export-name">File name</label>
-                <input id="export-name" type="text" spellcheck="false" autocomplete="off" />
-                <small id="export-name-hint">Leave empty to use the suggested name.</small>
-              </div>
-              <div class="export-frame view3d-only" role="group" aria-labelledby="export-frame-label">
-                <span class="export-frame-label" id="export-frame-label">Frame</span>
-                <div class="export-frame-grid" id="export-frame-grid"></div>
-              </div>
-              <button class="menu-item" role="menuitem" data-export="svg">SVG <small class="map-only">Vector lines</small><small class="view3d-only">The 3D view as vector lines</small></button>
-              <button class="menu-item" role="menuitem" data-export="png">PNG <small class="map-only">Image, 2×</small><small class="view3d-only" id="png-size-hint">The 3D view, 3200 px</small></button>
-              <button class="menu-item map-only" role="menuitem" data-export="geojson">GeoJSON <small>For GIS tools</small></button>
-            </div>
-          </div>
+        </div>
+        <div class="area-done phone-only" id="area-done">
+          <button type="button" class="ui-button ui-button--primary" id="area-done-btn">Done</button>
         </div>
         <div class="status" id="status" data-state="idle" role="status" aria-live="polite" hidden><i></i><span></span></div>
         <div class="loader" id="loader" role="status" aria-live="polite" hidden>
@@ -240,8 +292,8 @@
             </button>
           </div>
         </div>
-        <section class="property-section view3d-only">
-          <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-3d-view"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75 13.5 5v6L8 14.25 2.5 11V5zM2.5 5 8 8.25 13.5 5M8 8.25v6" /></svg>3D view<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
+        <section class="property-section" data-group="style">
+          <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-3d-view"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.75 13.5 5v6L8 14.25 2.5 11V5zM2.5 5 8 8.25 13.5 5M8 8.25v6" /></svg>Scene<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
           <div class="section-body stack" id="section-3d-view">
           <label class="slider-row">
             <span class="field-label">
@@ -270,7 +322,60 @@
               </button>
             </div>
           </div>
-          <div class="contour-slot" id="contour-slot"></div>
+          <div class="contour-slot" id="contour-slot">
+          <div class="stack" id="contour-fields">
+          <div class="field-pair contour-only">
+          <div class="field">
+            <div class="field-label">
+              <span id="interval-label">Contour every</span>
+              <button type="button" class="info" aria-label="About contour spacing" data-tip="The contour interval: the height difference between neighbouring lines. 10 m draws a line at every 10 m of height. Auto picks a spacing that gives about 25 levels."></button>
+            </div>
+            <div class="select" id="interval-select"></div>
+            <div class="custom-interval" id="custom-interval" hidden>
+              <input id="interval-input" class="control-value" type="number" min="0.5" step="any" value="10" aria-label="Custom contour spacing in metres" />
+              <span>metres</span>
+            </div>
+            <p class="notice" id="interval-notice" hidden></p>
+          </div>
+
+          <div class="field">
+            <div class="field-label">
+              <span id="index-label">Bold line every</span>
+              <button type="button" class="info" aria-label="About bold lines" data-tip="Index contours: every few lines, one is drawn thicker and labelled with its height, so heights are quicker to read."></button>
+            </div>
+            <div class="select" id="index-select"></div>
+          </div>
+          </div>
+
+          <div class="field">
+            <div class="field-label">
+              <span id="detail-label">Detail</span>
+              <button type="button" class="info" aria-label="About detail" data-tip="How finely the area's elevation is read. Higher detail gives sharper lines but takes longer to build. The free terrain data is about 30 m apart at best, so closer sample spacing smooths between readings rather than adding real detail."></button>
+              <span class="field-value field-value--quiet" id="r-res"></span>
+            </div>
+            <div class="choices" role="group" aria-labelledby="detail-label" data-setting="detail">
+              <button class="choice-option" data-value="300">Low</button>
+              <button class="choice-option" data-value="600">Medium</button>
+              <button class="choice-option" data-value="1000">High</button>
+            </div>
+          </div>
+
+          <label class="slider-row">
+            <span class="field-label">
+              <span>Smooth lines</span>
+              <span class="field-value" id="smoothing-value">Low</span>
+            </span>
+            <input class="control-slider" type="range" min="0" max="4" step="1" value="1" data-setting="smoothing" />
+          </label>
+
+          <label class="switch-label">
+            <span class="field-label">
+              <span>Height labels</span>
+            </span>
+            <input type="checkbox" data-setting="labels" checked />
+          </label>
+          </div>
+          </div>
           <div class="stack" id="dither-options" hidden>
             <div class="field">
               <div class="field-label">
@@ -342,65 +447,8 @@
           </div>
         </section>
 
-        <section class="property-section map-only" id="contour-section">
-          <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-contour"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 11.5c2-1 3-3.5 6-3.5s4 2 6 1.5M2 7c2-1 3.5-3 6-3s4 1.5 6 1" /></svg>Contour<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
-          <div class="section-body" id="section-contour">
-          <div class="stack" id="contour-fields">
-          <div class="field-pair contour-only">
-          <div class="field">
-            <div class="field-label">
-              <span id="interval-label">Contour every</span>
-              <button type="button" class="info" aria-label="About contour spacing" data-tip="The contour interval: the height difference between neighbouring lines. 10 m draws a line at every 10 m of height. Auto picks a spacing that gives about 25 levels."></button>
-            </div>
-            <div class="select" id="interval-select"></div>
-            <div class="custom-interval" id="custom-interval" hidden>
-              <input id="interval-input" class="control-value" type="number" min="0.5" step="any" value="10" aria-label="Custom contour spacing in metres" />
-              <span>metres</span>
-            </div>
-            <p class="notice" id="interval-notice" hidden></p>
-          </div>
 
-          <div class="field">
-            <div class="field-label">
-              <span id="index-label">Bold line every</span>
-              <button type="button" class="info" aria-label="About bold lines" data-tip="Index contours: every few lines, one is drawn thicker and labelled with its height, so heights are quicker to read."></button>
-            </div>
-            <div class="select" id="index-select"></div>
-          </div>
-          </div>
-
-          <div class="field">
-            <div class="field-label">
-              <span id="detail-label">Detail</span>
-              <button type="button" class="info" aria-label="About detail" data-tip="How finely the area's elevation is read. Higher detail gives sharper lines but takes longer to build. The free terrain data is about 30 m apart at best, so closer sample spacing smooths between readings rather than adding real detail."></button>
-              <span class="field-value field-value--quiet" id="r-res"></span>
-            </div>
-            <div class="choices" role="group" aria-labelledby="detail-label" data-setting="detail">
-              <button class="choice-option" data-value="300">Low</button>
-              <button class="choice-option" data-value="600">Medium</button>
-              <button class="choice-option" data-value="1000">High</button>
-            </div>
-          </div>
-
-          <label class="slider-row">
-            <span class="field-label">
-              <span>Smooth lines</span>
-              <span class="field-value" id="smoothing-value">Low</span>
-            </span>
-            <input class="control-slider" type="range" min="0" max="4" step="1" value="1" data-setting="smoothing" />
-          </label>
-
-          <label class="switch-label">
-            <span class="field-label">
-              <span>Height labels</span>
-            </span>
-            <input type="checkbox" data-setting="labels" checked />
-          </label>
-          </div>
-          </div>
-        </section>
-
-        <section class="property-section">
+        <section class="property-section" data-group="places">
           <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-peaks"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m1.5 13 4.5-8 3 5 1.5-2.5L14.5 13z" /></svg>Peaks<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
           <div class="section-body stack" id="section-peaks">
           <label class="switch-label">
@@ -428,7 +476,7 @@
           </div>
         </section>
 
-        <section class="property-section">
+        <section class="property-section" data-group="places">
           <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-pins"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.6 4.5-8a4.5 4.5 0 0 0-9 0c0 3.4 4.5 8 4.5 8Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>Pins<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
           <div class="section-body stack" id="section-pins">
             <ul class="pin-list" id="pin-list"></ul>
@@ -441,7 +489,7 @@
           </div>
         </section>
 
-        <section class="property-section">
+        <section class="property-section" data-group="places">
           <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-routes"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="12" r="1.5" /><circle cx="12" cy="4" r="1.5" /><path d="M5.5 12h4a2 2 0 0 0 0-4h-3a2 2 0 0 1 0-4h4" /></svg>Routes<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
           <div class="section-body stack" id="section-routes">
             <ul class="pin-list route-list" id="route-list"></ul>
@@ -454,7 +502,7 @@
           </div>
         </section>
 
-        <section class="property-section">
+        <section class="property-section" data-group="style">
           <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-style"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 0 0 12c.8 0 1.2-.6 1-1.3-.3-.9.3-1.7 1.2-1.7H12a2 2 0 0 0 2-2A6 6 0 0 0 8 2Z" /><circle cx="5" cy="7" r=".6" /><circle cx="8" cy="5" r=".6" /><circle cx="11" cy="7" r=".6" /></svg>Style<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
           <div class="section-body stack" id="section-style">
           <div class="field">
@@ -484,7 +532,7 @@
             <span class="field-label"><span>Bold line width</span><span class="field-value" id="indexWidth-value">2.25 px</span></span>
             <input class="control-slider" type="range" min="0.5" max="6" step="0.25" value="2.25" data-setting="indexWidth" />
           </label>
-          <label class="slider-row view3d-only">
+          <label class="slider-row">
             <span class="field-label">
               <span>Fade at edges</span>
               <button type="button" class="info" aria-label="About edge fade" data-tip="Near the area's edges, lines break into shorter and shorter dashes, so the drawing dissolves instead of ending at a hard cut."></button>
@@ -492,7 +540,7 @@
             </span>
             <input class="control-slider" type="range" min="0" max="0.6" step="0.05" value="0" data-setting3d="edgeFade" />
           </label>
-          <div class="field view3d-only">
+          <div class="field">
             <div class="field-label">
               <span id="bg-label">Background</span>
               <span class="field-value field-value--quiet" id="bg-name">White</span>
@@ -512,30 +560,6 @@
         </section>
 
 
-        <section class="property-section map-only">
-          <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-map"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2 4.5v8.5L6 11.5l4 1.5 4-1.5V3l-4 1.5zM6 3v8.5M10 4.5V13" /></svg>Map<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
-          <div class="section-body stack" id="section-map">
-          <div class="field">
-          <div class="field-label"><span id="basemap-label">Background map</span></div>
-          <div class="basemap-cards" role="group" aria-labelledby="basemap-label" data-setting="basemap">
-            <button class="basemap-card" data-value="map" aria-pressed="false">
-              <img class="basemap-thumb" alt="" draggable="false" />
-              <span>Map</span>
-            </button>
-            <button class="basemap-card" data-value="muted" aria-pressed="true">
-              <img class="basemap-thumb basemap-thumb--muted" alt="" draggable="false" />
-              <span>Muted</span>
-            </button>
-          </div>
-          </div>
-          <label class="switch-label">
-            <span class="field-label">
-              <span>Terrain shading</span>
-            </span>
-            <input type="checkbox" data-setting="hillshade" />
-          </label>
-          </div>
-        </section>
 
         <p class="credits">Map © OpenStreetMap contributors. Elevation: <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a> (Copernicus GLO-30 and national surveys), with Mapzen Terrain Tiles as a backup. Peaks and search by Nominatim.</p>
               <div class="reset-all">
