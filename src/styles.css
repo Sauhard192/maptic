@@ -1932,33 +1932,12 @@ body.is-dropping::after {
   .export-stage .flat-preview img { height: 100%; }
   .export-stage .scene-preview canvas { box-shadow: 0 4px 16px rgb(16 19 24 / 0.14); }
   .export-menu .export-name, .export-menu .export-frame { padding-inline: 0; }
-  /* Downloads: the dialog's main action, as cards at the foot of the options. */
-  .export-actions {
-    margin-top: auto; padding-top: var(--space-4);
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--space-2);
-  }
-  .export-actions .menu-item {
-    position: relative; justify-content: flex-start; gap: var(--space-1);
-    min-height: 92px; padding: var(--space-3); padding-top: 38px;
-    background: var(--brand-100); color: var(--brand-700);
-    border: 1px solid var(--brand-200); border-radius: var(--radius-control);
-    font-size: 15px; font-weight: var(--font-weight-semibold);
-    transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.12s;
-  }
-  .export-actions .menu-item small { color: var(--brand-600); line-height: 1.35; }
-  /* A download arrow in the corner of each card. */
-  .export-actions .menu-item::before {
-    content: ""; position: absolute; left: var(--space-3); top: var(--space-3);
-    width: 18px; height: 18px; background: currentColor;
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10'/%3E%3C/svg%3E") center / contain no-repeat;
-            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10'/%3E%3C/svg%3E") center / contain no-repeat;
-  }
-  .export-actions .menu-item:hover {
-    background: var(--brand-200); border-color: var(--brand-400);
-    box-shadow: 0 4px 12px rgb(16 19 24 / 0.08); transform: translateY(-1px);
-  }
-  .export-actions .menu-item:active { transform: none; box-shadow: none; }
-  .export-actions .menu-item:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
+  /* Downloads sit at the foot of the options. */
+  .export-actions { margin-top: auto; padding-top: var(--space-4); }
+  /* No divider under the last option: the downloads follow. */
+  .export-menu .export-frame,
+  .export-menu[data-kind="flat"] .export-name { border-bottom: 0; }
+  .export-menu .export-scene-colours { padding-inline: 0; margin-inline: 0; }
 }
 @keyframes scrim-in { from { opacity: 0; } }
 @keyframes dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); } }
@@ -1973,3 +1952,33 @@ body.is-dropping::after {
 /* Map layers: contours on the map, base map, terrain shading. */
 .layers-menu { width: 280px; padding: var(--space-3); gap: var(--space-4); }
 .layers-slot { gap: var(--space-4); }
+
+/* Export downloads: one row per format. A file badge, what you get, and a
+   download arrow; the row lights up in the brand colour on hover. */
+.export-actions { display: grid; gap: var(--space-2); }
+.export-actions .export-option {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  column-gap: var(--space-3);
+  min-height: 60px; padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
+  background: var(--surface-panel, #fff); color: var(--text-primary);
+  border: 1px solid var(--border-default, var(--border-subtle)); border-radius: var(--radius-control);
+  transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.export-badge {
+  display: grid; place-items: center; width: 40px; height: 44px;
+  border-radius: var(--radius-small); background: var(--surface-control); color: var(--text-secondary);
+  font-size: 10px; font-weight: var(--font-weight-semibold); letter-spacing: 0.06em;
+  transition: background-color 0.12s, color 0.12s;
+}
+.export-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.export-option-text > span { font-size: var(--text-body-size, 13px); font-weight: var(--font-weight-semibold); }
+.export-option-text > small { line-height: 1.35; }
+.export-option-text > [hidden] { display: none; }
+.export-go { width: 18px; height: 18px; color: var(--text-secondary); transition: color 0.12s, transform 0.12s; }
+.export-actions .export-option:hover {
+  background: var(--brand-100); border-color: var(--brand-300);
+  box-shadow: 0 2px 8px rgb(16 19 24 / 0.06);
+}
+.export-option:hover .export-badge { background: var(--brand-500); color: #fff; }
+.export-option:hover .export-go { color: var(--brand-600); transform: translateY(1px); }
+.export-option:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }

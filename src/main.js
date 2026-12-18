@@ -1376,7 +1376,7 @@ function syncExportFrame() {
   const fw = r > w / h ? h * r : w;
   const fh = r > w / h ? h : w / r;
   const k = 3200 / Math.max(fw, fh);
-  $("#png-size-hint").textContent = `The 3D view, ${Math.round(fw * k)} × ${Math.round(fh * k)} px`;
+  $("#png-size-hint").textContent = `${Math.round(fw * k)} × ${Math.round(fh * k)} px`;
   $("#frame-panel-hint").textContent =
     settings3d.exportAspect === "view"
       ? "Exports match the view."

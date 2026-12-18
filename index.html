@@ -80,9 +80,21 @@
                 <div class="export-frame-grid" id="export-frame-grid"></div>
               </div>
               <div class="export-actions" role="group" aria-label="Download">
-              <button class="menu-item" role="menuitem" data-export="svg">SVG <small class="flat-only">Vector lines</small><small class="scene-only">The 3D view as vector lines</small></button>
-              <button class="menu-item" role="menuitem" data-export="png">PNG <small class="flat-only">Image, 3200 px wide</small><small class="scene-only" id="png-size-hint">The 3D view, 3200 px</small></button>
-              <button class="menu-item flat-only" role="menuitem" data-export="geojson">GeoJSON <small>For GIS tools</small></button>
+              <button class="menu-item export-option" role="menuitem" data-export="svg">
+                <span class="export-badge" aria-hidden="true">SVG</span>
+                <span class="export-option-text"><span>SVG vector</span><small class="flat-only">Sharp lines, editable in design apps</small><small class="scene-only">The 3D view as editable lines</small></span>
+                <svg class="ui-icon export-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+              </button>
+              <button class="menu-item export-option" role="menuitem" data-export="png">
+                <span class="export-badge" aria-hidden="true">PNG</span>
+                <span class="export-option-text"><span>PNG image</span><small class="flat-only">3200 px wide</small><small class="scene-only" id="png-size-hint">3200 × 1800 px</small></span>
+                <svg class="ui-icon export-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+              </button>
+              <button class="menu-item export-option flat-only" role="menuitem" data-export="geojson">
+                <span class="export-badge" aria-hidden="true">JSON</span>
+                <span class="export-option-text"><span>GeoJSON</span><small>Contour data for GIS tools</small></span>
+                <svg class="ui-icon export-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+              </button>
               </div>
             </div>
           </div>
