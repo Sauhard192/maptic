@@ -178,8 +178,8 @@ export function createView3D(container) {
   /* ---------- Dither ----------
      The land as a lit surface, its shading turned into an ordered (8×8
      Bayer) dot pattern: ink where the land is dark, background where lit.
-     Normals come from screen-space derivatives, so they follow the height
-     exaggeration; edge fade lightens the land toward its edges. */
+     Normals are smoothed across the triangles, as in hill shading, and bent
+     by the height exaggeration; edge fade lightens the land toward its edges. */
   // Shader patterns, by uPattern index. "ordered" is Bayer 8×8 (its old name).
   const DITHER_PATTERNS = ["ordered", "halftone", "lines", "crosshatch", "noise", "bayer2", "bayer4"];
   /* Error diffusion: each cell is set to ink or paper, and the difference
@@ -212,11 +212,14 @@ export function createView3D(container) {
       varying vec3 vInk;
       varying vec3 vWorld;
       varying vec2 vLocal;
+      varying vec3 vNormal;
       void main() {
         vInk = color;
         vLocal = position.xz;
         vec4 w = modelMatrix * vec4( position, 1.0 );
         vWorld = w.xyz;
+        // Smooth normals, bent by the height exaggeration, as in hill shading.
+        vNormal = transpose( inverse( mat3( modelMatrix ) ) ) * normal;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: `
@@ -231,6 +234,7 @@ export function createView3D(container) {
       varying vec3 vInk;
       varying vec3 vWorld;
       varying vec2 vLocal;
+      varying vec3 vNormal;
       float bayer2( vec2 a ) { a = floor( a ); return fract( a.x / 2.0 + a.y * a.y * 0.75 ); }
       float bayer4( vec2 a ) { return bayer2( 0.5 * a ) * 0.25 + bayer2( a ); }
       float bayer8( vec2 a ) { return bayer4( 0.5 * a ) * 0.25 + bayer2( a ); }
@@ -265,8 +269,7 @@ export function createView3D(container) {
         return ink > 1.0 - ( bayer8( f / uCell ) + 0.5 / 64.0 ); // ordered (Bayer)
       }
       void main() {
-        vec3 n = normalize( cross( dFdx( vWorld ), dFdy( vWorld ) ) );
-        if ( n.y < 0.0 ) n = -n;
+        vec3 n = normalize( vNormal );
         float lit = 0.26 + 0.74 * max( dot( n, uLight ), 0.0 );
         lit = clamp( ( lit - 0.5 ) * uContrast + 0.5, 0.0, 1.0 );
         if ( uFade > 0.0 ) {
@@ -315,6 +318,7 @@ export function createView3D(container) {
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeVertexNormals(); // smooth lighting across the triangles
     ditherMesh = new THREE.Mesh(geo, ditherMat);
     // Dot size follows the pixel ratio, so exports keep the on-screen look.
     ditherMesh.onBeforeRender = (r) => {
