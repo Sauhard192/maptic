@@ -49,6 +49,7 @@ const settings = {
   mapContours: true, // contours drawn on the map, to look around
 };
 const DEFAULTS = structuredClone(settings);
+let pendingArea = null; // restored area, waiting for the map to load
 // UI / working state.
 const ui = {
   tool: "pan",
@@ -123,7 +124,6 @@ map.on("load", () => {
   });
   map.addSource("contours", { type: "geojson", data: empty });
   map.addSource("area", { type: "geojson", data: empty });
-  map.addSource("footprint", { type: "geojson", data: empty });
   map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": "#2f7bff", "fill-opacity": 0.06 } });
   map.addLayer({
     id: "contour-lines",
@@ -186,10 +186,6 @@ map.on("load", () => {
     source: "area",
     paint: { "line-color": "#2f7bff", "line-width": 1.5, "line-dasharray": [3, 2] },
   });
-  // Camera footprint: what the scene's camera sees, and where it stands.
-  map.addLayer({ id: "footprint-view", type: "fill", source: "footprint", filter: ["==", ["get", "kind"], "view"], paint: { "fill-color": "#1d1b1f", "fill-opacity": 0.1 } });
-  map.addLayer({ id: "footprint-edge", type: "line", source: "footprint", filter: ["==", ["get", "kind"], "view"], paint: { "line-color": "#1d1b1f", "line-width": 1.75, "line-opacity": 0.9, "line-dasharray": [2, 1.5] } });
-  map.addLayer({ id: "footprint-camera", type: "circle", source: "footprint", filter: ["==", ["get", "kind"], "camera"], paint: { "circle-radius": 5, "circle-color": "#1d1b1f", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
   // Anything set before the style finished loading.
   if (ui.area) map.getSource("area").setData(areaPolygon(ui.area));
   if (ui.geojson) map.getSource("contours").setData(ui.geojson);
@@ -1198,12 +1194,12 @@ function sync3D() {
     { newArea, camera: newArea ? savedCamera : null },
   );
   if (newArea) savedCamera = null;
-  setTimeout(updateFootprint, 60);
   push3DPeaks();
 }
 
 function update3DEmpty() {
-  const empty = !ui.area;
+  // A saved area still loading isn't "no area": show the scene (the loader says what's happening).
+  const empty = !ui.area && !pendingArea;
   $("#empty3d").hidden = !empty || app.dataset.view !== "3d";
   scene3dEl.hidden = empty || app.dataset.view !== "3d";
 }
@@ -1233,7 +1229,6 @@ async function ensureView3D() {
     push3DStyle();
     view3d.onCameraChange(syncCompass);
     view3d.onCameraChange(() => saveState());
-    view3d.onCameraChange(updateFootprint);
     sync3D();
     push3DPeaks();
     return view3d;
@@ -1264,14 +1259,12 @@ async function setView() {
    Wide screens: the map sits beside the scene as its companion and can fold
    to a thin strip. Phones: it opens over the scene in Area mode. */
 const phoneMQ = matchMedia("(max-width: 760px)");
-let footprintFrame = 0;
 const FOLD_KEY = "maptic:mapFolded";
 function setMapFolded(folded, save = true) {
   app.dataset.map = folded ? "folded" : "open";
   if (save) localStorage.setItem(FOLD_KEY, folded ? "1" : "0");
   if (folded) closeMenus();
   requestAnimationFrame(() => map.resize().redraw());
-  updateFootprint();
 }
 {
   const saved = localStorage.getItem(FOLD_KEY);
@@ -1299,34 +1292,6 @@ $("#scene-area-btn").addEventListener("click", openMap);
 $("#area-done-btn").addEventListener("click", () => setAreaMode(false));
 phoneMQ.addEventListener("change", () => { if (!phoneMQ.matches) setAreaMode(false); requestAnimationFrame(() => map.resize()); });
 
-// Camera footprint: where the 3D camera stands and what it looks at, on the map.
-function updateFootprint() {
-  cancelAnimationFrame(footprintFrame);
-  footprintFrame = requestAnimationFrame(() => {
-    const src = map.getSource("footprint");
-    if (!src) return;
-    const grid = ui.result?.grid;
-    const f = grid && ui.area ? view3d?.getFootprint() : null;
-    if (!f) { src.setData(empty); return; }
-    const dx = f.target.gx - f.cam.gx;
-    const dy = f.target.gy - f.cam.gy;
-    const dist = Math.hypot(dx, dy);
-    if (!(dist > 0)) { src.setData(empty); return; }
-    // The wedge reaches past the target, as far as the view looks.
-    const reach = dist * 1.6;
-    const a = Math.atan2(dy, dx);
-    const half = Math.min(f.hfov / 2, 1.2);
-    const at = (ang) => gridToLngLat(grid, f.cam.gx + Math.cos(ang) * reach, f.cam.gy + Math.sin(ang) * reach);
-    const cam = gridToLngLat(grid, f.cam.gx, f.cam.gy);
-    src.setData({
-      type: "FeatureCollection",
-      features: [
-        { type: "Feature", properties: { kind: "view" }, geometry: { type: "Polygon", coordinates: [[cam, at(a - half), at(a + half), cam]] } },
-        { type: "Feature", properties: { kind: "camera" }, geometry: { type: "Point", coordinates: cam } },
-      ],
-    });
-  });
-}
 
 // 3D settings
 // 3D line style: contours or ridgelines.
@@ -2829,7 +2794,6 @@ function saveState() {
   }, 300);
 }
 let savedCamera = null; // camera to apply once the 3D view frames the restored area
-let pendingArea = null; // restored area, waiting for the map to load
 for (const type of ["input", "change", "click"]) {
   document.addEventListener(type, () => queueMicrotask(saveState));
 }

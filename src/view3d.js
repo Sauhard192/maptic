@@ -858,7 +858,9 @@ export function createView3D(container) {
       for (let i = 0; i < n; i++) {
         let sum = 0;
         for (let k = -R; k <= R; k++) sum += run[Math.min(n - 1, Math.max(0, i + k))].e * KERNEL[k + R];
-        smooth[i] = sum;
+        // Never below the land: smoothing rounds crests down, and a line
+        // inside the land is hidden by it (gaps on sharp ridges and peaks).
+        smooth[i] = Math.max(sum, run[i].e);
       }
       for (let i = 1; i < n; i++) {
         const a = run[i - 1];
@@ -2034,14 +2036,6 @@ export function createView3D(container) {
     /** Glides to a point on the land ({ id, gx, gy } in grid cells), like a double tap on a pin. */
     flyTo(p) { flyToPin(p); },
     getCamera,
-    /** Where the camera stands and looks, in grid cells, for the map's footprint; null before the land is framed. */
-    getFootprint() {
-      if (!data || !toScene || !framed) return null;
-      const { s, W, H } = toScene;
-      const g = (v) => ({ gx: v.x / s + W / 2, gy: v.z / s + H / 2 });
-      const aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
-      return { cam: g(camera.position), target: g(controls.target), hfov: 2 * Math.atan(Math.tan(rad(camera.fov / 2)) * aspect) };
-    },
     setCamera,
     setViewPreset,
     northUp,
