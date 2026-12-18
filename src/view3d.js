@@ -147,6 +147,8 @@ export function createView3D(container) {
   let dirty = false;
   let reframe = false;
   let framed = false; // the camera has been framed once; later areas keep its angle // frame the camera on the next build (a new area)
+  let moved = false; // the camera has left the framed overview since the last framing
+  let keptPlace = null; // where the camera was, in real-world terms, across an area change
   let visible = false;
   let frame = 0;
   let surface = null;
@@ -1002,6 +1004,7 @@ export function createView3D(container) {
   }
 
   function setCamera({ tilt, turn, zoom, fov, roll: nextRoll } = {}) {
+    moved = true;
     const now = getCamera();
     if (nextRoll != null) roll = THREE.MathUtils.clamp(nextRoll, -180, 180);
     if (fov != null) {
@@ -1039,6 +1042,7 @@ export function createView3D(container) {
   let flyFrame = 0;
   let gliding = false;
   function glide(toTarget, { radius, phi, theta }, done) {
+    moved = true;
     cancelAnimationFrame(flyFrame);
     gliding = true;
     cancelAnimationFrame(turnFrame);
@@ -1077,14 +1081,62 @@ export function createView3D(container) {
     setCamera({ tilt, turn, zoom: 1, roll: 0 });
   }
 
+  // The camera in real-world terms (Web Mercator for the ground, metres
+  // for height and offset), so it can be put back after the area changes.
+  function capturePlace() {
+    if (!data || !toScene || !framed) return null;
+    const { grid, cellMetres } = data;
+    const { s, W, H } = toScene;
+    const perMetre = s / cellMetres;
+    const toGeo = (v) => ({
+      mx: (v.x / s + W / 2 + grid.px0 + 0.5) / grid.scale,
+      my: (v.z / s + H / 2 + grid.py0 + 0.5) / grid.scale,
+      e: v.y / (perMetre * opts.exaggeration) + grid.min,
+    });
+    const off = camera.position.clone().sub(controls.target).divideScalar(perMetre);
+    return {
+      target: toGeo(controls.target),
+      off,
+      ground: onGround() ? { stop: pinStop, at: toGeo(pinStop.target) } : null,
+    };
+  }
+  function restorePlace(place) {
+    const { grid, cellMetres } = data;
+    const { s, W, H } = toScene;
+    const perMetre = s / cellMetres;
+    const fromGeo = ({ mx, my, e }) => new THREE.Vector3(
+      (mx * grid.scale - grid.px0 - 0.5 - W / 2) * s,
+      (e - grid.min) * perMetre * opts.exaggeration,
+      (my * grid.scale - grid.py0 - 0.5 - H / 2) * s,
+    );
+    const t = fromGeo(place.target);
+    if (Math.abs(t.x) > extent.x || Math.abs(t.z) > extent.z) return false; // that ground left the area
+    controls.target.copy(t);
+    camera.position.copy(t).add(place.off.clone().multiplyScalar(perMetre));
+    if (place.ground) {
+      pinStop = { ...place.ground.stop, target: fromGeo(place.ground.at) };
+      syncGroundControls();
+    }
+    updateControls();
+    return true;
+  }
+  // Any move by hand or by a glide leaves the overview.
+  controls.addEventListener("start", () => { moved = true; });
+
   // Frames the area. A new area keeps your camera (tilt, turn, zoom, field
   // of view); Reset view (keepAngle false) goes back to the corner view.
   let pendingCamera = null;
   // Frame a new area; a camera passed with its data (e.g. restored) wins.
   function frameNew() {
     reframe = false;
+    const place = keptPlace;
+    keptPlace = null;
     resetView({ keepAngle: framed });
     framed = true;
+    // Resizing or nudging the area keeps you looking at the same ground from
+    // the same distance, as long as that ground is still in the area.
+    if (place && !pendingCamera && restorePlace(place)) return;
+    moved = false;
     if (pendingCamera) {
       setCamera(pendingCamera);
       pendingCamera = null;
@@ -1856,6 +1908,7 @@ export function createView3D(container) {
      * camera: a camera ({ tilt, turn, zoom, fov, roll }) to use once framed.
      */
     setData(next, { newArea = false, camera = null } = {}) {
+      if (newArea && next && moved) keptPlace = capturePlace() ?? keptPlace;
       data = next;
       dirty = true;
       if (newArea && next) reframe = true;
