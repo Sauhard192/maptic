@@ -45,17 +45,27 @@
               <button class="menu-item" role="menuitem" data-proxy="help-btn">Help and shortcuts</button>
             </div>
           </div>
+          <div class="export-scrim" aria-hidden="true"></div>
           <div class="menu-wrap export-wrap">
             <button class="ui-button ui-button--primary export-button" id="export-btn" aria-haspopup="menu" aria-expanded="false" disabled>
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
               <span>Export</span>
             </button>
-            <div class="menu export-menu" id="export-menu" role="menu" data-kind="3d" hidden>
+            <div class="menu export-menu" id="export-menu" role="dialog" aria-label="Export" data-kind="3d" hidden>
+              <div class="export-head">
+                <h2>Export</h2>
+                <button type="button" class="ui-button ui-button--tertiary icon-button" id="export-close" aria-label="Close">
+                  <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+                </button>
+              </div>
               <div class="choices export-kind" role="group" aria-label="What to export">
                 <button type="button" class="choice-option" data-kind="3d" aria-pressed="true">3D scene</button>
                 <button type="button" class="choice-option" data-kind="flat" aria-pressed="false">Flat map</button>
               </div>
-              <div class="flat-preview flat-only"><img id="flat-preview" alt="Preview of the flat map" /></div>
+              <div class="export-stage">
+                <div class="flat-preview flat-only"><img id="flat-preview" alt="Preview of the flat map" /></div>
+                <div class="scene-preview scene-only"><canvas id="scene-preview" aria-label="Preview of the 3D scene export"></canvas></div>
+              </div>
               <label class="switch-label flat-only export-scene-colours">
                 <span class="field-label"><span>Use scene colours</span><button type="button" class="info" aria-label="About scene colours" data-tip="On: the flat map uses the scene's line colour. Off: the classic map colour, which suits a light background."></button></span>
                 <input type="checkbox" data-setting="sceneColours" checked />

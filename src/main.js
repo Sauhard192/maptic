@@ -1493,6 +1493,18 @@ function setCameraPanel(open) {
   unfollowCamera?.();
   unfollowCamera = open && view3d ? view3d.onCameraChange(syncCameraPanel) : null;
   syncCameraPanel();
+  liftPreview();
+}
+// Phones: the camera and frame sheets cover the bottom of the view, so the
+// export preview moves up above them, to see the result while adjusting.
+function liftPreview() {
+  requestAnimationFrame(() => {
+    const sheet = [cameraPanel, framePanel].find((el) => !el.hidden);
+    let cover = 0;
+    // Where the sheet ends up (it slides in, so its box is still moving): above the bottom bar.
+    if (sheet && phoneMQ.matches) cover = scene3dEl.getBoundingClientRect().bottom - ($(".rail").getBoundingClientRect().top - sheet.offsetHeight);
+    view3d?.setPreviewInset(cover);
+  });
 }
 cameraBtn.addEventListener("click", () => {
   setFramePanel(false);
@@ -1505,6 +1517,7 @@ function setFramePanel(open) {
   framePanel.hidden = !open;
   frameBtn.setAttribute("aria-expanded", String(open));
   if (open) syncExportFrame();
+  liftPreview();
 }
 frameBtn.addEventListener("click", () => {
   setCameraPanel(false);
@@ -1733,10 +1746,23 @@ function setExportKind(kind) {
 for (const b of exportMenu.querySelectorAll(".export-kind [data-kind]")) {
   b.addEventListener("click", () => setExportKind(b.dataset.kind));
 }
-// Flat map preview: the same SVG the export makes, small.
+// A new frame shape changes the 3D preview.
+exportMenu.addEventListener("click", (e) => { if (e.target.closest(".export-frame-option")) setTimeout(updateExportPreview, 30); });
+$("#export-close").addEventListener("click", () => closeMenus());
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !exportMenu.hidden) closeMenus(); });
+// Export preview: the flat map's SVG, or the 3D scene in its frame.
 let previewUrl = null;
 function updateExportPreview() {
-  if (exportMenu.hidden || exportKind !== "flat" || !ui.result) return;
+  if (exportMenu.hidden || !ui.result) return;
+  if (exportKind === "3d") {
+    // Rendered after the dialog lays out, to fill its preview area.
+    requestAnimationFrame(() => {
+      const box = $(".export-stage").getBoundingClientRect();
+      const wide = !phoneMQ.matches;
+      view3d?.renderPreview($("#scene-preview"), Math.max(120, box.width - (wide ? 48 : 0)), wide ? Math.max(200, box.height - 48) : 200);
+    });
+    return;
+  }
   const svg = buildSvg(ui.result, flatExportStyle());
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
@@ -2587,7 +2613,7 @@ function openMapEditor(p, where = "map") {
   card.setAttribute("role", "dialog");
   card.setAttribute("aria-label", "Edit pin");
   card.append(el);
-  document.body.append(card);
+  app.append(card); // inside the app, so it knows the bottom bar's height
   mapEditor = { card, id: p.id, el, lngLat: [p.lon, p.lat], where, raf: 0 };
   renderMapEditor();
   // The 3D view moves on its own (glides, spin): follow the pin each frame.
@@ -2613,12 +2639,12 @@ function closeMapEditor() {
 function placeMapEditor() {
   if (!mapEditor) return;
   const { card, lngLat, where, id } = mapEditor;
-  // Phones: a card docked under the top bar, clear of fingers and keyboard.
+  // Phones: a bottom sheet, within thumb reach.
   card.classList.toggle("is-docked", phoneLayout.matches);
   if (phoneLayout.matches) {
     card.hidden = false;
     card.style.left = "";
-    card.style.top = `${Math.round($(".topbar").getBoundingClientRect().bottom + 8)}px`;
+    card.style.top = "";
     return;
   }
   let x;

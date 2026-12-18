@@ -930,6 +930,7 @@ export function createView3D(container) {
   }
 
   function build() {
+    invalidate();
     dirty = false;
     clear();
     if (!data) return;
@@ -1928,13 +1929,15 @@ export function createView3D(container) {
   const previewTarget = new THREE.WebGLRenderTarget(1, 1);
   previewTarget.texture.colorSpace = THREE.SRGBColorSpace; // as on screen
   let previewAt = 0;
+  let previewInset = 0; // px of the view's bottom covered by a sheet (phones)
   let previewBuf = new Uint8Array(4);
+  // Returns false when it waited (throttled), so the caller can try again.
   function drawPreview(force = false) {
     const a = exportAspect();
     previewEl.hidden = !a || !data;
-    if (previewEl.hidden) return;
+    if (previewEl.hidden) return true;
     const now = performance.now();
-    if (!force && now - previewAt < 150) return;
+    if (!force && now - previewAt < 150) return false;
     previewAt = now;
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -1944,19 +1947,24 @@ export function createView3D(container) {
     const pw = Math.max(8, Math.round(W * s));
     const ph = Math.max(8, Math.round(H * s));
     const m = 12;
-    Object.assign(previewEl.style, { left: `${w - pw - m}px`, top: `${h - ph - m}px`, width: `${pw}px`, height: `${ph}px` });
+    Object.assign(previewEl.style, { left: `${w - pw - m}px`, top: `${Math.max(m, h - ph - m - previewInset)}px`, width: `${pw}px`, height: `${ph}px` });
     previewEl.lastElementChild.textContent = opts.exportAspect;
-    // Off-screen at SS× the preview's device pixels, then box-averaged.
+    paintFrame(previewCanvas, pw, ph, 3);
+    return true;
+  }
+  // Renders the export frame into a canvas pw × ph CSS px: off-screen at SS×
+  // its device pixels, then box-averaged, so thin lines read as tone.
+  function paintFrame(canvas, pw, ph, SS) {
+    const { W, H } = frameSize();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const SS = 3;
     const cw = Math.round(pw * dpr);
     const ch = Math.round(ph * dpr);
     const RW = cw * SS;
     const RH = ch * SS;
     if (previewTarget.width !== RW || previewTarget.height !== RH) {
       previewTarget.setSize(RW, RH);
-      previewBuf = new Uint8Array(RW * RH * 4);
     }
+    if (previewBuf.length !== RW * RH * 4) previewBuf = new Uint8Array(RW * RH * 4);
     const leave = enterFrame(W, H);
     cellOverride = Math.max(1, opts.ditherSize * (RW / W));
     renderer.setRenderTarget(previewTarget);
@@ -1965,11 +1973,11 @@ export function createView3D(container) {
     renderer.setRenderTarget(null);
     cellOverride = null;
     leave();
-    if (previewCanvas.width !== cw || previewCanvas.height !== ch) {
-      previewCanvas.width = cw;
-      previewCanvas.height = ch;
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
     }
-    const ctx = previewCanvas.getContext("2d");
+    const ctx = canvas.getContext("2d");
     const img = ctx.createImageData(cw, ch);
     const n = SS * SS;
     for (let y = 0; y < ch; y++) {
@@ -1989,19 +1997,44 @@ export function createView3D(container) {
       }
     }
     ctx.putImageData(img, 0, 0);
+    canvas.style.aspectRatio = `${W} / ${H}`;
   }
 
+  // Draw on demand: only when the camera moved or something changed
+  // (invalidate). An idle view costs nothing, so the page stays smooth.
+  let hotUntil = 0;
+  function invalidate(ms = 300) {
+    hotUntil = Math.max(hotUntil, performance.now() + ms);
+  }
+  const lastView = new Float32Array(32);
+  let previewStale = true;
+  function cameraMoved() {
+    camera.updateMatrixWorld();
+    const m = camera.matrixWorld.elements;
+    const p = camera.projectionMatrix.elements;
+    let moved = false;
+    for (let i = 0; i < 16; i++) {
+      if (lastView[i] !== Math.fround(m[i]) || lastView[16 + i] !== Math.fround(p[i])) { moved = true; break; }
+    }
+    if (moved) { lastView.set(m); lastView.set(p, 16); }
+    return moved;
+  }
   function loop() {
     frame = requestAnimationFrame(loop);
     if (exporting) return;
     if (!gliding) syncGroundControls(); // limits wait while the camera is moving
     updateControls();
-    renderView();
-    drawPreview();
-    placePeaks();
+    if (cameraMoved() || performance.now() < hotUntil) {
+      renderView();
+      placePeaks();
+      previewStale = true;
+    }
+    // The corner preview is slower to draw: at most a few times a second,
+    // and once more after the view settles.
+    if (previewStale && drawPreview()) previewStale = false;
   }
 
-  return {
+  const api = {
     /**
      * data: { grid, values, levels, cellMetres } or null.
      * newArea: frame the camera on it; otherwise the current view is kept.
@@ -2099,11 +2132,30 @@ export function createView3D(container) {
       renderer.forceContextLoss();
     },
     // Renders the current view at EXPORT_SIZE and returns a PNG blob.
+    /** Draws the export frame into canvas, fitting a box of maxW × maxH CSS px. */
+    renderPreview(canvas, maxW, maxH) {
+      if (!data || !visible) return false;
+      const { W, H } = frameSize();
+      const k = Math.min(maxW / W, maxH / H);
+      const pw = Math.max(8, Math.round(W * k));
+      paintFrame(canvas, pw, Math.max(8, Math.round(H * k)), 2);
+      canvas.style.width = `${pw}px`;
+      return true;
+    },
+    /** Keeps the corner preview above a sheet covering the bottom of the view. */
+    setPreviewInset(px) {
+      previewInset = Math.max(0, px);
+      drawPreview(true);
+    },
     toSvg,
     toPng() {
       return withFrame((W, H) => pngInFrame(W, H));
     },
   };
+  // Whatever a call changes (data, style, options, pins), draw it.
+  for (const [k, fn] of Object.entries(api)) {
+    if (typeof fn === "function") api[k] = (...args) => { invalidate(); const out = fn(...args); invalidate(); return out; };
+  }
 
   async function pngInFrame(w, h) {
     {
@@ -2165,4 +2217,5 @@ export function createView3D(container) {
       return new Promise((r) => out.toBlob(r, "image/png"));
     }
   }
+  return api;
 }

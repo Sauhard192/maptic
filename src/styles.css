@@ -766,9 +766,11 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
 
 /* Phone layout: see the "Phone" block at the end of this file. */
 @media (max-width: 760px) {
-  .topbar { padding: 0 var(--space-3); gap: var(--space-2); }
+  .topbar { padding: 0 var(--space-2) 0 var(--space-4); gap: var(--space-3); }
   .topbar-separator { display: none; }
-  .search { flex: 1 1 auto; }
+  .search { flex: 1 1 auto; width: auto; }
+  /* Only the ⋯ menu shows here: no gaps for hidden buttons, so it sits in the corner. */
+  .header-actions { margin-left: 0; gap: 0; }
   .search input { font-size: var(--text-input-mobile-size); }
   .control-value { font-size: var(--text-input-mobile-size); }
 }
@@ -1700,16 +1702,40 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   /* Export, camera, frame and help: sheets above the bottom bar. */
   .export-menu, .camera-panel, .frame-panel {
     position: fixed;
-    left: var(--space-2);
-    right: var(--space-2);
+    left: 0;
+    right: 0;
     top: auto;
-    bottom: calc(var(--nav-h) + var(--space-2));
+    bottom: var(--nav-h);
     width: auto;
-    max-height: 65dvh;
+    max-height: 70dvh;
     overflow-y: auto;
     z-index: 10;
+    border: 0;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    padding: var(--space-2) var(--space-5) var(--space-5);
+    box-shadow: 0 -10px 30px rgb(16 19 24 / 0.14);
+    animation: sheet-up 0.26s var(--ease-enter);
   }
-  .export-menu .menu-item { min-height: 56px; justify-content: center; }
+  /* Every bottom sheet: the same grip, the same 20 px sides as the settings sheet. */
+  :is(.export-menu, .camera-panel, .frame-panel)::before {
+    content: ""; display: block; flex: none; width: 40px; height: 4px; margin: 0 auto var(--space-3);
+    border-radius: var(--radius-pill); background: var(--neutral-400);
+  }
+  /* Camera and frame sheets stay short, so the view (and its preview) shows above them. */
+  .camera-panel, .frame-panel { max-height: 50dvh; }
+  .export-preview { z-index: 11; transition: top 0.26s var(--ease-enter); }
+  /* Export has its own, larger preview; the settings sheet covers the view. */
+  .app:has(#export-menu:not([hidden])) .export-preview,
+  .app:is([data-sheet="half"], [data-sheet="full"]) .export-preview { display: none; }
+  .export-menu { gap: var(--space-4); }
+  .export-menu > :is(.export-kind, .flat-preview, .export-scene-colours, .export-name, .export-frame) { margin: 0; padding: 0; }
+  .export-menu > :is(.export-name, .export-frame) { border: 0; }
+  .export-menu .export-name, .export-menu .export-frame { gap: var(--space-2); }
+  .export-menu .menu-item {
+    min-height: 52px; justify-content: center; padding: var(--space-2) var(--space-4);
+    background: var(--surface-control); border-radius: var(--radius-control);
+  }
+  .export-menu .menu-item + .menu-item { margin-top: calc(var(--space-2) - var(--space-4)); }
   .help-panel { position: fixed; left: var(--space-2); right: var(--space-2); top: 64px; width: auto; max-height: calc(100dvh - var(--nav-h) - 80px); }
 }
 @media (max-width: 760px) { .nav-tab.is-unavailable { color: var(--neutral-400); } }
@@ -1792,9 +1818,19 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 
 /* 3D pin mode: tap the land */
 .scene3d.is-pinning canvas { cursor: crosshair; }
-/* Phones: the pin editor docks under the top bar, full width */
-.pin-editor.is-docked { left: 8px; right: 8px; width: auto; }
-.pin-editor.is-docked .pin-label { min-height: 40px; font-size: 16px; }
+/* Phones: the pin editor is a bottom sheet, over the bottom bar */
+.pin-editor.is-docked {
+  left: 0; right: 0; bottom: var(--nav-h, 0px); width: auto;
+  padding: var(--space-2) var(--space-5) var(--space-5);
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  box-shadow: 0 -10px 30px rgb(16 19 24 / 0.14);
+  animation: sheet-up 0.26s var(--ease-enter);
+}
+.pin-editor.is-docked::before { content: ""; display: block; width: 40px; height: 4px; margin: 0 auto var(--space-3); border-radius: var(--radius-pill); background: var(--neutral-400); }
+.pin-editor.is-docked .pin-editor-body { gap: var(--space-3); font-size: 13px; }
+.pin-editor.is-docked .pin-label { min-height: 44px; font-size: 16px; }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .pin-editor.is-docked { animation: none; } }
 
 .stage-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 
@@ -1857,7 +1893,49 @@ body.is-dropping::after {
 
 /* Export, in the top bar: what to export first, then its options. */
 .header-actions .export-wrap { order: 5; }
-@media (min-width: 761px) { .header-actions .export-menu { left: auto; right: 0; top: calc(100% + var(--space-2)); width: 300px; } }
+/* Export: a dialog on wide screens (preview left, options right), a sheet on phones. */
+.export-head { display: flex; align-items: center; justify-content: space-between; }
+.export-head h2 { margin: 0; font-size: var(--text-heading-size, 15px); font-weight: var(--font-weight-semibold); }
+.export-stage { display: flex; justify-content: center; }
+.export-stage .flat-preview { margin: 0; }
+.export-stage > [hidden] { display: none; }
+.scene-preview canvas { display: block; max-width: 100%; border-radius: var(--radius-small); box-shadow: 0 0 0 1px var(--border-subtle); }
+.export-scrim { display: none; }
+@media (max-width: 760px) {
+  .export-stage .flat-preview { width: 100%; }
+}
+@media (min-width: 761px) {
+  .header-actions:has(#export-menu:not([hidden])) .export-scrim {
+    display: block; position: fixed; inset: 0; z-index: 1; background: rgb(16 19 24 / 0.32);
+    animation: scrim-in var(--duration-enter) var(--ease-enter);
+  }
+  .header-actions .export-menu {
+    --dw: min(920px, calc(100vw - 64px));
+    position: fixed; z-index: 2;
+    left: 50%; top: 50%; right: auto;
+    transform: translate(-50%, -50%);
+    width: var(--dw); min-width: 0;
+    height: min(600px, calc(100dvh - 64px));
+    padding: var(--space-6) var(--space-6) var(--space-6) calc(var(--dw) - 300px - var(--space-6));
+    gap: var(--space-3);
+    overflow-y: auto;
+    border-radius: var(--radius-panel);
+    animation: dialog-in var(--duration-enter) var(--ease-enter);
+  }
+  .export-menu .export-stage {
+    position: absolute; left: var(--space-6); top: var(--space-6); bottom: var(--space-6);
+    width: calc(var(--dw) - 300px - var(--space-6) * 3);
+    align-items: center; padding: var(--space-6);
+    border-radius: var(--radius-control); background: var(--surface-control);
+  }
+  .export-stage .flat-preview { width: 100%; height: 100%; margin: 0; border: 0; background: none; }
+  .export-stage .flat-preview img { height: 100%; }
+  .export-stage .scene-preview canvas { box-shadow: 0 4px 16px rgb(16 19 24 / 0.14); }
+  .export-menu .export-name, .export-menu .export-frame { padding-inline: 0; }
+  .export-menu .menu-item { padding-inline: var(--space-3); }
+}
+@keyframes scrim-in { from { opacity: 0; } }
+@keyframes dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); } }
 .export-kind { margin-bottom: var(--space-2); }
 .export-kind .choice-option { flex: 1; }
 .export-menu[data-kind="3d"] .flat-only,
