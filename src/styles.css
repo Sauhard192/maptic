@@ -1729,6 +1729,15 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   .app:is([data-sheet="half"], [data-sheet="full"]) .export-preview { display: none; }
   .export-menu { gap: var(--space-4); }
   .export-menu > :is(.export-kind, .flat-preview, .export-scene-colours, .export-name, .export-frame) { margin: 0; padding: 0; }
+  /* The 3D / Flat tabs keep their inset, like every other segmented control. */
+  .export-menu > .export-kind { padding: 4px; }
+  /* Sections breathe: more room above the name, frame and download groups. */
+  .export-menu > :is(.export-name, .export-frame) { margin-top: var(--space-2); }
+  .export-menu .export-actions { margin-top: var(--space-4); }
+  /* A sheet sits flush on the bottom bar: square the bar's top corners so
+     no notches show between them. */
+  .app:has(#export-menu:not([hidden]), #camera-panel:not([hidden]), #frame-panel:not([hidden]), .pin-editor.is-docked:not([hidden])) .rail,
+  .app:is([data-sheet="half"], [data-sheet="full"]) .rail { border-radius: 0; }
   .export-menu > :is(.export-name, .export-frame) { border: 0; }
   .export-menu .export-name, .export-menu .export-frame { gap: var(--space-2); }
   .export-menu .menu-item {
