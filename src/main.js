@@ -1148,7 +1148,7 @@ const settings3d = {
   color: "#1f3fe0", // line colour in 3D: blue on white by default
   byHeight: false,
   lineStyle: "contours",
-  ridgeCount: 90,
+  ridgeSpacing: 100, // metres
   ridgeAngle: 45,
   ridgeWidth: 1.5,
   ridgePerspective: true,
@@ -1163,6 +1163,12 @@ const settings3d = {
 };
 
 const DEFAULTS3D = structuredClone(settings3d);
+// Sliders that step through set values; the input holds the step's index.
+const SLIDER_STEPS = {
+  ridgeSpacing: [5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 400, 500, 600, 750, 1000, 1500, 2000, 3000, 5000],
+};
+const stepIndex = (steps, v) => steps.reduce((best, s, i) => (Math.abs(s - v) < Math.abs(steps[best] - v) ? i : best), 0);
+const formatMetres = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} km` : `${m} m`);
 let last3DArea = null; // the area the 3D camera was last framed on
 function sync3D() {
   if (!view3d) return;
@@ -1375,7 +1381,8 @@ for (const input of document.querySelectorAll("input[data-setting3d]")) {
   const key = input.dataset.setting3d;
   if (input.type === "range") setSlider(input);
   input.addEventListener("input", () => {
-    settings3d[key] = input.type === "checkbox" ? input.checked : Number(input.value);
+    const steps = SLIDER_STEPS[key];
+    settings3d[key] = input.type === "checkbox" ? input.checked : steps ? steps[Number(input.value)] : Number(input.value);
     if (key === "exaggeration") {
       setSlider(input);
       $("#exaggeration-value").textContent = `${settings3d.exaggeration}×`;
@@ -1399,9 +1406,9 @@ for (const input of document.querySelectorAll("input[data-setting3d]")) {
       setSlider(input);
       $("#hillShadeStrength-value").textContent = `${Math.round(settings3d.hillShadeStrength * 100)}%`;
     }
-    if (key === "ridgeCount" || key === "ridgeAngle") {
+    if (key === "ridgeSpacing" || key === "ridgeAngle") {
       setSlider(input);
-      $(`#${key}-value`).textContent = key === "ridgeAngle" ? `${input.value}°` : input.value;
+      $(`#${key}-value`).textContent = key === "ridgeAngle" ? `${input.value}°` : formatMetres(settings3d.ridgeSpacing);
     }
     view3d?.setOptions({ [key]: settings3d[key] });
   });
@@ -2056,7 +2063,7 @@ function renderStyleThumbs(createView3D) {
     view.setStyle({ color: ink, byHeight: false, width: 1.3, indexWidth: 1.3, colorFor: () => ink });
     view.setOptions({
       background: "#ffffff", exaggeration: 1.5, hideHidden: true, edgeFade: 0,
-      ridgeCount: 22, ridgeWidth: 1.3, ridgePerspective: false, ridgeAngle: 0,
+      ridgeSpacing: (W * 40) / 22, ridgeWidth: 1.3, ridgePerspective: false, ridgeAngle: 0,
       ditherSize: 2, ditherLight: 270, ditherContrast: 1.15,
     });
     view.setData({ grid, values, levels, cellMetres: 40 }, { newArea: true });
@@ -2124,8 +2131,9 @@ function keyedOption(row, obj, defs, key, set) {
 for (const [attr, obj, defs] of [["setting", settings, DEFAULTS], ["setting3d", settings3d, DEFAULTS3D]]) {
   for (const input of document.querySelectorAll(`input[data-${attr}]`)) {
     keyedOption(rowOf(input), obj, defs, input.dataset[attr], (v) => {
+      const steps = SLIDER_STEPS[input.dataset[attr]];
       if (input.type === "checkbox") input.checked = v;
-      else input.value = v;
+      else input.value = steps ? stepIndex(steps, v) : v;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
@@ -2740,7 +2748,15 @@ function restoreState() {
 function applyDoc(state) {
   {
     const s = state.settings ?? {};
-    const s3 = state.settings3d ?? {};
+    const s3 = { ...(state.settings3d ?? {}) };
+    // Older saves counted ridgelines across the area; turn that into a spacing.
+    if (s3.ridgeSpacing === undefined && s3.ridgeCount && state.area) {
+      const a = state.area;
+      const lat = ((a.north + a.south) / 2) * (Math.PI / 180);
+      const size = Math.max((a.east - a.west) * 111320 * Math.cos(lat), (a.north - a.south) * 110574);
+      const steps = SLIDER_STEPS.ridgeSpacing;
+      s3.ridgeSpacing = steps[stepIndex(steps, size / s3.ridgeCount)];
+    }
     // Values with no control of their own.
     if ("customInterval" in s) settings.customInterval = s.customInterval;
     settings.peakMin = s.peakMin ?? null;

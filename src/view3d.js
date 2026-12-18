@@ -17,7 +17,9 @@ const EXPORT_SIZE = 3200; // PNG export: pixels on the longer side
 
 export function createView3D(container) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+  // Always draw at 2× (retina screens already are): thin lines need the
+  // extra pixels to look smooth rather than stepped on 1× screens.
+  renderer.setPixelRatio(2);
   renderer.domElement.className = "scene3d-canvas";
   container.append(renderer.domElement);
 
@@ -67,6 +69,22 @@ export function createView3D(container) {
     updateSurfacePush();
   }
   const indexMat = new LineMaterial({ color: 0xffffff, linewidth: 2, vertexColors: true });
+  // Smooth line edges: each pixel at a line's edge is covered in proportion
+  // to how much of it the line covers (alpha to coverage, with the canvas's
+  // multisampling), instead of on/off. three.js does this for world-width
+  // lines; pixel-width lines get the same treatment along their sides.
+  function smoothEdges(mat) {
+    mat.alphaToCoverage = true;
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "// artifacts appear on some hardware if a derivative is taken within a conditional",
+        `float sideW = fwidth( vUv.x );
+          alpha *= 1.0 - smoothstep( 1.0 - sideW, 1.0 + sideW, abs( vUv.x ) );
+          // artifacts appear on some hardware if a derivative is taken within a conditional`,
+      );
+    };
+  }
+  for (const m of [lineMat, ridgeMat, indexMat]) smoothEdges(m);
   const surfaceMat = new THREE.MeshBasicMaterial({
     color: 0x000000,
     side: THREE.DoubleSide,
@@ -85,8 +103,8 @@ export function createView3D(container) {
   };
   // Hill shading: the surface, in the background colour, is darkened on
   // slopes facing away from the sun and lightened on slopes facing it.
-  // Flat ground keeps the background colour. Normals come from screen-space
-  // derivatives, so they follow the height exaggeration.
+  // Flat ground keeps the background colour. Normals are smoothed across
+  // the triangles and bent by the height exaggeration in the shader.
   const shade = {
     uShade: { value: 0 },
     uShadeLight: { value: new THREE.Vector3(-0.5, 0.7, -0.5).normalize() },
@@ -97,13 +115,12 @@ export function createView3D(container) {
   surfaceMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, push, shade);
     shader.fragmentShader =
-      "uniform float uShade;\nuniform vec3 uShadeLight;\nuniform vec2 uShadeExtent;\nuniform float uShadeFade;\nvarying vec3 vShadeWorld;\nvarying vec2 vShadeLocal;\n" +
+      "uniform float uShade;\nuniform vec3 uShadeLight;\nuniform vec2 uShadeExtent;\nuniform float uShadeFade;\nvarying vec3 vShadeWorld;\nvarying vec2 vShadeLocal;\nvarying vec3 vShadeNormal;\n" +
       shader.fragmentShader.replace(
         "#include <dithering_fragment>",
         `#include <dithering_fragment>
         if ( uShade > 0.0 ) {
-          vec3 n = normalize( cross( dFdx( vShadeWorld ), dFdy( vShadeWorld ) ) );
-          if ( n.y < 0.0 ) n = -n;
+          vec3 n = normalize( vShadeNormal );
           float lit = max( dot( n, uShadeLight ), 0.0 );
           float flatLit = uShadeLight.y; // how lit flat ground is
           float dark = clamp( ( flatLit - lit ) / flatLit, 0.0, 1.0 );
@@ -118,10 +135,12 @@ export function createView3D(container) {
         }`,
       );
     shader.vertexShader =
-      "uniform float uPushWorld;\nuniform float uPushPx;\nuniform float uPxScale;\nvarying vec3 vShadeWorld;\nvarying vec2 vShadeLocal;\n" +
+      "uniform float uPushWorld;\nuniform float uPushPx;\nuniform float uPxScale;\nvarying vec3 vShadeWorld;\nvarying vec2 vShadeLocal;\nvarying vec3 vShadeNormal;\n" +
       shader.vertexShader.replace(
         "#include <project_vertex>",
         `vShadeWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+        // Smooth normals, bent by the height exaggeration (the group's scale).
+        vShadeNormal = transpose( inverse( mat3( modelMatrix ) ) ) * normal;
         vShadeLocal = transformed.xz;
         vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
         float pushBy = uPushWorld + uPushPx * ( -mvPosition.z ) * uPxScale;
@@ -559,14 +578,14 @@ export function createView3D(container) {
     ditherPattern: "ordered",
     hillShade: false,
     hillShadeStrength: 0.6,
-    ridgeCount: 90, // ridgelines across the area
+    ridgeSpacing: 100, // metres between ridgelines, on a grid fixed to the ground
     ridgeAngle: 45, // their direction, in degrees from east
     ridgeWidth: 1.5, // px at the middle of the view
     ridgePerspective: true, // thicker up close
     edgeFade: 0, // 0 = off; else the share of the area (from each edge) where lines dissolve
   };
   // Options that change the lines themselves (the rest only restyle them).
-  const SHAPE_OPTS = ["lineStyle", "ridgeCount", "ridgeAngle", "edgeFade"];
+  const SHAPE_OPTS = ["lineStyle", "ridgeSpacing", "ridgeAngle", "edgeFade"];
   let style = { color: "#ffffff", width: 1, indexWidth: 2.25, byHeight: false, colorFor: () => "#ffffff" };
 
   function clear() {
@@ -640,6 +659,7 @@ export function createView3D(container) {
       const col = [];
       for (let i = 0; i < pos.length / 3; i++) col.push(c.r, c.g, c.b);
       const mat = new LineMaterial({ color: 0xffffff, linewidth: r.width, vertexColors: true, dashed: r.dashed, dashSize: SIZE / 120, gapSize: SIZE / 160 });
+      smoothEdges(mat);
       mat.resolution.set(w, h);
       const geo = new LineSegmentsGeometry();
       geo.setPositions(pos);
@@ -723,6 +743,10 @@ export function createView3D(container) {
 
   // Ridgelines: the land cut into parallel slices at opts.ridgeAngle, each
   // slice drawn as a profile line at the land's height.
+  // The lines sit on a grid fixed to the ground (multiples of the spacing,
+  // measured in metres from a fixed origin), so resizing or moving the area
+  // adds or removes lines at its edges but never shifts the others.
+  const MAX_RIDGES = 600;
   function addRidges(set, { W, H, values, X, Y, Z }) {
     const height = (gx, gy) => {
       // Bilinear sample of the (smoothed) grid.
@@ -745,7 +769,26 @@ export function createView3D(container) {
     // Reach of the grid along the slice normal and along the slices.
     const half = (Math.abs(nx) * (W - 1) + Math.abs(ny) * (H - 1)) / 2;
     const reach = (Math.abs(dx) * (W - 1) + Math.abs(dy) * (H - 1)) / 2;
-    const count = opts.ridgeCount;
+    const g = data.grid;
+    const px0 = g.px0 ?? 0;
+    const py0 = g.py0 ?? 0;
+    // Metres per grid cell, at a latitude fixed for the region (the middle
+    // of its band of 16 Mercator rows), not the area's own middle: that
+    // moves when an edge does, and even a tiny change in scale shifts lines
+    // far from the origin.
+    let metres = data.cellMetres;
+    if (g.scale) {
+      const band = (Math.floor(((py0 + cy) / g.scale) * 16) + 0.5) / 16;
+      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * band)));
+      metres = (40075016 * Math.cos(lat)) / g.scale;
+    }
+    // The area's middle along the slice normal, in metres from the origin.
+    const mid = (nx * (cx + px0 + 0.5) + ny * (cy + py0 + 0.5)) * metres;
+    const halfM = half * metres;
+    let spacing = Math.max(1, opts.ridgeSpacing);
+    while ((2 * halfM) / spacing > MAX_RIDGES) spacing *= 2; // keep huge areas drawable
+    const first = Math.ceil((mid - halfM) / spacing);
+    const last = Math.floor((mid + halfM) / spacing);
     const step = Math.max(0.35, Math.max(W, H) / 900); // fine sampling along a slice
     const c = new THREE.Color();
     const inside = (gx, gy) => gx >= 0 && gy >= 0 && gx <= W - 1 && gy <= H - 1;
@@ -774,9 +817,9 @@ export function createView3D(container) {
         set.col.push(cb.r, cb.g, cb.b);
       }
     };
-    for (let k = 0; k < count; k++) {
-      const seed = phase(k);
-      const t = -half + ((k + 0.5) / count) * 2 * half;
+    for (let k = first; k <= last; k++) {
+      const seed = phase(((k % 1000) + 1000) % 1000);
+      const t = (k * spacing - mid) / metres;
       let run = [];
       for (let u = -reach; u <= reach + step; u += step) {
         const gx = cx + nx * t + dx * u;
@@ -823,6 +866,7 @@ export function createView3D(container) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeVertexNormals(); // smooth hill shading across the triangles
     surface = new THREE.Mesh(geo, surfaceMat);
     surface.visible = opts.hideHidden;
     terrain.add(surface);
