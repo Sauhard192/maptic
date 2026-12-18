@@ -1735,7 +1735,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
     min-height: 52px; justify-content: center; padding: var(--space-2) var(--space-4);
     background: var(--surface-control); border-radius: var(--radius-control);
   }
-  .export-menu .menu-item + .menu-item { margin-top: calc(var(--space-2) - var(--space-4)); }
+  .export-actions { display: grid; gap: var(--space-2); }
   .help-panel { position: fixed; left: var(--space-2); right: var(--space-2); top: 64px; width: auto; max-height: calc(100dvh - var(--nav-h) - 80px); }
 }
 @media (max-width: 760px) { .nav-tab.is-unavailable { color: var(--neutral-400); } }
@@ -1932,7 +1932,33 @@ body.is-dropping::after {
   .export-stage .flat-preview img { height: 100%; }
   .export-stage .scene-preview canvas { box-shadow: 0 4px 16px rgb(16 19 24 / 0.14); }
   .export-menu .export-name, .export-menu .export-frame { padding-inline: 0; }
-  .export-menu .menu-item { padding-inline: var(--space-3); }
+  /* Downloads: the dialog's main action, as cards at the foot of the options. */
+  .export-actions {
+    margin-top: auto; padding-top: var(--space-4);
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--space-2);
+  }
+  .export-actions .menu-item {
+    position: relative; justify-content: flex-start; gap: var(--space-1);
+    min-height: 92px; padding: var(--space-3); padding-top: 38px;
+    background: var(--brand-100); color: var(--brand-700);
+    border: 1px solid var(--brand-200); border-radius: var(--radius-control);
+    font-size: 15px; font-weight: var(--font-weight-semibold);
+    transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.12s;
+  }
+  .export-actions .menu-item small { color: var(--brand-600); line-height: 1.35; }
+  /* A download arrow in the corner of each card. */
+  .export-actions .menu-item::before {
+    content: ""; position: absolute; left: var(--space-3); top: var(--space-3);
+    width: 18px; height: 18px; background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  .export-actions .menu-item:hover {
+    background: var(--brand-200); border-color: var(--brand-400);
+    box-shadow: 0 4px 12px rgb(16 19 24 / 0.08); transform: translateY(-1px);
+  }
+  .export-actions .menu-item:active { transform: none; box-shadow: none; }
+  .export-actions .menu-item:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; }
 }
 @keyframes scrim-in { from { opacity: 0; } }
 @keyframes dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); } }
