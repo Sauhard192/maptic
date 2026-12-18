@@ -16,7 +16,10 @@ const MAX_SURFACE = 1100;
 const EXPORT_SIZE = 3200; // PNG export: pixels on the longer side
 
 export function createView3D(container) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  // No preserveDrawingBuffer: keeping every frame costs phone GPUs a copy each
+  // time. Exports and snapshots read the canvas right after drawing it, in the
+  // same task, which works without it.
   // Always draw at 2× (retina screens already are): thin lines need the
   // extra pixels to look smooth rather than stepped on 1× screens.
   renderer.setPixelRatio(2);
@@ -2070,6 +2073,9 @@ export function createView3D(container) {
   const lastView = new Float32Array(32);
   let previewStale = true;
   let movedAt = 0; // when the view last changed
+  // Touch devices (phones, tablets) skip the preview while moving: reading
+  // pixels back stalls their GPUs more than a desktop's.
+  const touch = window.matchMedia("(pointer: coarse)");
   function cameraMoved() {
     camera.updateMatrixWorld();
     const m = camera.matrixWorld.elements;
@@ -2095,7 +2101,7 @@ export function createView3D(container) {
     // The corner preview is slower to draw: while the view changes, a cheap
     // one a few times a second; once it has settled, one sharp one.
     if (previewStale) {
-      if (performance.now() - movedAt < 200) drawPreview(false, 1);
+      if (performance.now() - movedAt < 200) { if (!touch.matches) drawPreview(false, 1); }
       else if (drawPreview(true)) previewStale = false;
     }
   }
