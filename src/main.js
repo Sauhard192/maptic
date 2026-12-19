@@ -13,6 +13,7 @@ import { attachOverlayScrollbar } from "./overlay-scrollbar.js";
 import { exportSvg, exportPng, exportGeoJson, download, buildSvg } from "./export.js";
 import { createSelect, initTooltips, INFO_ICON } from "./ui.js";
 import { recent } from "./recent.js";
+import { compositions } from "./compositions.js";
 import { ICONS, PIN_COLOURS, iconUrl, readIconFile, parseCoordinates } from "./pins.js";
 import { parseRouteFile, isRouteFile, routeBounds, formatDistance } from "./routes.js";
 
@@ -631,6 +632,7 @@ $("#loader-cancel").addEventListener("click", () => {
 
 /* ---------- Peaks ---------- */
 const areaKey = (a) => [a.west, a.south, a.east, a.north].map((v) => v.toFixed(5)).join(",");
+const sameArea = (a, b) => (a ? areaKey(a) : null) === (b ? areaKey(b) : null);
 
 // Fetches peaks for the current area (cached per area), then shows them.
 async function loadPeaks() {
@@ -2877,22 +2879,26 @@ function saveState() {
   recordHistory();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const c = map.getCenter();
-    const state = {
-      settings,
-      settings3d,
-      area: ui.area ?? pendingArea,
-      view: app.dataset.view,
-      map: { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() },
-      camera: view3d?.hasData() ? view3d.getCamera() : savedCamera,
-      pin: placePin?.place ?? null,
-      pins,
-      routes,
-      customIcons,
-      pinStyle,
-    };
-    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch {}
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(currentState())); } catch {}
   }, 300);
+}
+// Everything you've set up: the area, map position, exact 3D camera, every
+// setting, pins and routes. Saved for reloads, and as compositions.
+function currentState() {
+  const c = map.getCenter();
+  return {
+    settings,
+    settings3d,
+    area: ui.area ?? pendingArea,
+    view: app.dataset.view,
+    map: { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() },
+    camera: view3d?.hasData() ? view3d.getView() : savedCamera,
+    pin: placePin?.place ?? null,
+    pins,
+    routes,
+    customIcons,
+    pinStyle,
+  };
 }
 let savedCamera = null; // camera to apply once the 3D view frames the restored area
 for (const type of ["input", "change", "click"]) {
@@ -2959,7 +2965,7 @@ function applyDoc(state) {
     push3DPeaks();
     // The area is drawn once the map's sources exist (see map "load").
     const current = ui.area ?? pendingArea ?? null;
-    if (!same(state.area ?? null, current)) {
+    if (!sameArea(state.area ?? null, current)) {
       if (!state.area) { pendingArea = null; clearArea(); }
       else if (map.getSource("area")) setArea(state.area);
       else pendingArea = state.area;
@@ -3065,6 +3071,178 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   btn.addEventListener("click", () => set(panel.hidden));
   document.addEventListener("pointerdown", (e) => { if (!panel.hidden && !e.target.closest(".help-wrap")) set(false); });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) set(false); });
+}
+
+/* ---------- Saved compositions ----------
+   The whole setup (area, exact camera, every setting, pins, routes) under a
+   name, with a small picture of the 3D view, to open again later. */
+{
+  const btn = $("#saved-btn");
+  const panel = $("#saved-panel");
+  const list = $("#saved-list");
+  const set = (open) => {
+    panel.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (open) render();
+    else deleted = null;
+  };
+  btn.addEventListener("click", () => set(panel.hidden));
+  document.addEventListener("pointerdown", (e) => {
+    if (!panel.hidden && !e.target.closest(".saved-wrap, .more-wrap")) set(false);
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !panel.hidden && !e.target.closest(".saved-rename-input")) set(false);
+  });
+
+  let deleted = null; // { entry, index }: the last one deleted, until the panel closes
+  let renaming = null; // id of the composition whose name is being edited
+  const PENCIL = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5l2 2L6 12H4v-2zM9.5 4.5l2 2" /></svg>';
+  const CROSS = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg>';
+  const when = (t) => new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+  // A small picture of the 3D view, framed as it would export.
+  function thumbnail() {
+    if (!view3d?.hasData()) return null;
+    const c = document.createElement("canvas");
+    if (!view3d.renderPreview(c, 240, 160)) return null;
+    const out = document.createElement("canvas");
+    out.width = c.width;
+    out.height = c.height;
+    const g = out.getContext("2d");
+    g.fillStyle = settings3d.background || "#ffffff";
+    g.fillRect(0, 0, out.width, out.height);
+    g.drawImage(c, 0, 0);
+    return out.toDataURL("image/jpeg", 0.8);
+  }
+
+  // The area's place name, numbered if that name is taken.
+  function suggestName() {
+    const area = recent.get().areas.find((a) => a.id === ui.recentAreaId);
+    const base = area?.name && !/^-?\d/.test(area.name) ? area.name : "Composition";
+    const taken = new Set(compositions.list().map((c) => c.name));
+    if (!taken.has(base)) return base;
+    let n = 2;
+    while (taken.has(`${base} ${n}`)) n++;
+    return `${base} ${n}`;
+  }
+
+  $("#saved-save").addEventListener("click", () => {
+    try {
+      const entry = compositions.add({ name: suggestName(), thumb: thumbnail(), state: structuredClone(currentState()) });
+      deleted = null;
+      renaming = entry.id; // straight into naming it
+      render();
+      setStatus(`Saved “${entry.name}”`, "ready");
+    } catch (err) {
+      console.error(err);
+      setStatus("Couldn't save: this browser's storage is full. Delete a composition and try again.", "error");
+    }
+  });
+
+  function open(entry) {
+    const s = structuredClone(entry.state);
+    const before = ui.area ?? pendingArea ?? null;
+    restoring = true;
+    try {
+      applyDoc(s);
+      if (s.map?.center) map.jumpTo(s.map);
+      setPlacePin(s.pin ?? null);
+      searchInput.value = s.pin?.name ?? "";
+      if (s.pinStyle) pinStyle = s.pinStyle;
+    } finally {
+      restoring = false;
+      syncResets();
+    }
+    // Same area, already drawn: move the camera now. Otherwise once the
+    // area's contours are in and framed.
+    if (s.area && sameArea(s.area, before) && view3d?.hasData()) view3d.setView(s.camera);
+    else {
+      savedCamera = s.camera ?? null;
+      last3DArea = null;
+    }
+    saveState();
+    set(false);
+    setStatus(`Opened “${entry.name}”`, "ready");
+  }
+
+  function finishRename(id, input, keep) {
+    if (renaming !== id) return;
+    renaming = null;
+    const name = input.value.trim();
+    if (keep && name) {
+      try { compositions.rename(id, name); } catch {}
+    }
+    render();
+  }
+
+  function render() {
+    const items = compositions.list();
+    list.replaceChildren();
+    if (deleted) {
+      const li = document.createElement("li");
+      li.className = "saved-item saved-item--deleted";
+      const undo = Object.assign(document.createElement("button"), { type: "button", className: "link-button", textContent: "Undo" });
+      undo.addEventListener("click", () => {
+        try { compositions.restore(deleted.entry, deleted.index); } catch {}
+        deleted = null;
+        render();
+      });
+      li.append(Object.assign(document.createElement("span"), { textContent: `Deleted “${deleted.entry.name}”` }), undo);
+      list.append(li);
+    }
+    if (!items.length && !deleted) {
+      const li = document.createElement("li");
+      li.className = "saved-empty";
+      li.innerHTML = `${mapArt({ compact: true })}<strong>No saved compositions yet</strong><span>Set up a view you like, then save it here.</span>`;
+      list.append(li);
+      return;
+    }
+    for (const entry of items) {
+      const li = document.createElement("li");
+      li.className = "saved-item";
+      const thumb = entry.thumb
+        ? Object.assign(document.createElement("img"), { className: "saved-thumb", src: entry.thumb, alt: "" })
+        : Object.assign(document.createElement("span"), { className: "saved-thumb saved-thumb--none" });
+      const text = document.createElement("span");
+      text.className = "saved-text";
+      const meta = Object.assign(document.createElement("span"), { className: "saved-meta", textContent: when(entry.at) });
+      if (renaming === entry.id) {
+        const input = Object.assign(document.createElement("input"), {
+          type: "text", className: "saved-rename-input", value: entry.name, ariaLabel: "Composition name", maxLength: 80,
+        });
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); finishRename(entry.id, input, true); }
+          if (e.key === "Escape") { e.preventDefault(); finishRename(entry.id, input, false); }
+        });
+        input.addEventListener("blur", () => finishRename(entry.id, input, true));
+        text.append(input, meta);
+        li.append(thumb, text);
+        list.append(li);
+        requestAnimationFrame(() => { input.focus(); input.select(); });
+        continue;
+      }
+      const openBtn = Object.assign(document.createElement("button"), { type: "button", className: "saved-open" });
+      openBtn.setAttribute("aria-label", `Open ${entry.name}`);
+      text.append(Object.assign(document.createElement("span"), { className: "saved-name", textContent: entry.name }), meta);
+      openBtn.append(thumb, text);
+      openBtn.addEventListener("click", () => open(entry));
+      const rename = Object.assign(document.createElement("button"), { type: "button", className: "ui-button ui-button--tertiary icon-button saved-action", innerHTML: PENCIL });
+      rename.setAttribute("aria-label", `Rename ${entry.name}`);
+      rename.dataset.tip = "Rename";
+      rename.addEventListener("click", () => { renaming = entry.id; render(); });
+      const del = Object.assign(document.createElement("button"), { type: "button", className: "ui-button ui-button--tertiary icon-button saved-action", innerHTML: CROSS });
+      del.setAttribute("aria-label", `Delete ${entry.name}`);
+      del.dataset.tip = "Delete";
+      del.addEventListener("click", () => {
+        const index = compositions.list().findIndex((c) => c.id === entry.id);
+        try { compositions.remove(entry.id); } catch {}
+        deleted = { entry, index };
+        render();
+      });
+      li.append(openBtn, rename, del);
+      list.append(li);
+    }
+  }
 }
 
 /* ---------- Phone: bottom bar and settings sheet ---------- */

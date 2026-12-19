@@ -1292,7 +1292,8 @@ export function createView3D(container) {
     const t = fromGeo(place.target);
     if (Math.abs(t.x) > extent.x || Math.abs(t.z) > extent.z) return false; // that ground left the area
     controls.target.copy(t);
-    camera.position.copy(t).add(place.off.clone().multiplyScalar(perMetre));
+    // off may come back from JSON (a saved view) as a plain { x, y, z }.
+    camera.position.copy(t).add(new THREE.Vector3().copy(place.off).multiplyScalar(perMetre));
     if (place.ground) {
       pinStop = { ...place.ground.stop, target: fromGeo(place.ground.at) };
       syncGroundControls();
@@ -1319,6 +1320,8 @@ export function createView3D(container) {
     moved = false;
     if (pendingCamera) {
       setCamera(pendingCamera);
+      // A saved view (getView) also knows where it stood: go back there.
+      if (pendingCamera.place) restorePlace(pendingCamera.place);
       pendingCamera = null;
     }
   }
@@ -2162,6 +2165,17 @@ export function createView3D(container) {
     flyTo(p) { flyToPin(p); },
     getCamera,
     setCamera,
+    /** The camera exactly: its angles plus where it stands, in real-world terms. */
+    getView: () => ({ ...getCamera(), place: capturePlace() }),
+    /** Puts back a getView() camera; waits for the area to be framed if need be. */
+    setView(view) {
+      if (!view) return;
+      if (!data || !framed || reframe) { pendingCamera = view; return; }
+      moved = true;
+      setCamera(view);
+      if (view.place) restorePlace(view.place);
+      invalidate();
+    },
     setViewPreset,
     northUp,
     /** Calls fn whenever the camera moves (drag, keys, spin, sliders). Returns an unsubscribe. */
