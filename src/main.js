@@ -1363,6 +1363,7 @@ function setExportAspect(v) {
   settings3d.exportAspect = v;
   view3d?.setOptions({ exportAspect: v });
   syncExportFrame();
+  updateExportPreview(); // the Export dialog's preview takes the new shape
   syncResets();
   saveState();
 }
@@ -1805,8 +1806,6 @@ function setExportKind(kind) {
 for (const b of exportMenu.querySelectorAll(".export-kind [data-kind]")) {
   b.addEventListener("click", () => setExportKind(b.dataset.kind));
 }
-// A new frame shape changes the 3D preview.
-exportMenu.addEventListener("click", (e) => { if (e.target.closest(".export-frame-option")) setTimeout(updateExportPreview, 30); });
 $("#export-close").addEventListener("click", () => closeMenus());
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !exportMenu.hidden) closeMenus(); });
 // Export preview: the flat map's SVG, or the 3D scene in its frame.
@@ -2312,6 +2311,7 @@ keyedOption(null, settings3d, DEFAULTS3D, "exportAspect", (v) => {
   settings3d.exportAspect = v;
   view3d?.setOptions({ exportAspect: v });
   syncExportFrame();
+  updateExportPreview();
 });
 keyedOption(rowOf($("#pattern-select")), settings3d, DEFAULTS3D, "ditherPattern", (v) => {
   settings3d.ditherPattern = v;
