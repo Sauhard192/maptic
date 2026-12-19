@@ -4,9 +4,11 @@
    comes from (pointer: coarse) in tokens.css. */
 @import "./tokens.css";
 
+/* Inter cut down to Latin plus the arrows and symbols the app uses
+   (123 KB instead of 344 KB); other scripts fall back to the system font. */
 @font-face {
   font-family: "Inter";
-  src: url("/fonts/InterVariable.woff2") format("woff2");
+  src: url("/fonts/InterLatin.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;

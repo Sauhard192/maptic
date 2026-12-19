@@ -579,8 +579,9 @@ async function generate() {
     await nextFrame(); // let the loader paint before the synchronous trace
     if (id !== ui.loadId) return;
     rebuild();
-    if (settings.peaks) await loadPeaks();
-    if (id === ui.loadId) hideLoader();
+    hideLoader();
+    // Peaks arrive on their own: the contours shouldn't wait on the search.
+    if (settings.peaks) loadPeaks();
   } catch (err) {
     if (id === ui.loadId) hideLoader();
     if (err.name === "AbortError") return;
@@ -2151,8 +2152,10 @@ const MAX_WAIT_MS = 8000; // never hold the app back for slow tiles
       setTimeout(() => screen.remove(), FINISH_MS);
     }, wait);
   };
-  // Ready once the fonts are in and the map has drawn its first full view.
-  Promise.all([document.fonts.ready, new Promise((r) => (map.loaded() ? r() : map.once("idle", r)))]).then(finish);
+  // Ready once the fonts are in and the map has drawn its first view. Not
+  // "idle": that also waits on peak searches and label glyphs, which the
+  // app can show as they come (a saved area has its own loading card).
+  Promise.all([document.fonts.ready, new Promise((r) => (map.loaded() ? r() : map.once("load", r)))]).then(finish);
   setTimeout(finish, MAX_WAIT_MS);
 }
 
