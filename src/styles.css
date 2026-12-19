@@ -1604,10 +1604,10 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   background: var(--surface-control); font: inherit; font-size: 11px; text-align: center;
 }
 
-/* Saved compositions: a popover like Help, a list of pictures with names. */
-.saved-wrap { position: relative; }
+/* Saved compositions: opened from the scene's buttons (or the empty
+   screen), it hangs beside them at the scene's top right. */
 .saved-panel {
-  position: absolute; top: calc(100% + var(--space-2)); right: 0; z-index: var(--z-index-toast);
+  position: absolute; top: var(--space-3); right: calc(var(--space-3) + var(--control-height-comfortable) + var(--space-2)); z-index: var(--z-index-toast);
   display: flex; flex-direction: column;
   width: 340px; max-height: min(70dvh, 560px);
   padding: var(--space-3) 0 var(--space-2);
@@ -1615,6 +1615,12 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   animation: menu-in var(--duration-enter) var(--ease-enter);
 }
 .saved-panel[hidden] { display: none; }
+#saved-btn[aria-expanded="true"] { background: var(--surface-nav-selected); color: var(--text-nav-selected); }
+.empty-saved { margin-top: var(--space-4); color: var(--text-secondary); font-size: var(--text-caption-size); }
+.empty-saved[hidden] { display: none; }
+@media (pointer: coarse) {
+  .saved-panel { right: calc(var(--space-3) + var(--control-height-touch) + var(--space-2)); }
+}
 .saved-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 0 var(--space-4); }
 .saved-head h2 { margin: 0; font-size: var(--text-label-size); font-weight: var(--font-weight-semibold, 600); }
 .saved-save { min-height: var(--control-height-default); padding: 0 var(--space-3); font-size: var(--text-caption-size); }
@@ -1766,7 +1772,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   .property-section { scroll-margin-top: 96px; }
 
   /* Export, camera, frame and help: sheets above the bottom bar. */
-  .export-menu, .camera-panel, .frame-panel {
+  .export-menu, .camera-panel, .frame-panel, .saved-panel {
     position: fixed;
     left: 0;
     right: 0;
@@ -1783,12 +1789,16 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
     animation: sheet-up 0.26s var(--ease-enter);
   }
   /* Every bottom sheet: the same grip, the same 20 px sides as the settings sheet. */
-  :is(.export-menu, .camera-panel, .frame-panel)::before {
+  :is(.export-menu, .camera-panel, .frame-panel, .saved-panel)::before {
     content: ""; display: block; flex: none; width: 40px; height: 4px; margin: 0 auto var(--space-3);
     border-radius: var(--radius-pill); background: var(--neutral-400);
   }
   /* Camera and frame sheets stay short, so the view (and its preview) shows above them. */
-  .camera-panel, .frame-panel { max-height: 50dvh; }
+  .camera-panel, .frame-panel, .saved-panel { max-height: 50dvh; }
+  /* The list runs edge to edge; its parts keep the sheet's 20 px sides. */
+  .saved-panel { display: flex; padding: var(--space-2) 0 var(--space-3); }
+  .saved-head, .saved-help { padding-inline: var(--space-5); margin-inline: 0; }
+  .saved-list { padding-inline: var(--space-3); }
   .export-preview { z-index: 4; }
   /* At the top right, the ratio tag hangs below the preview, not off the top. */
   .export-preview-label { bottom: auto; top: calc(100% + 4px); }
@@ -1804,7 +1814,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   .export-menu .export-actions { margin-top: var(--space-4); }
   /* A sheet sits flush on the bottom bar: square the bar's top corners so
      no notches show between them. */
-  .app:has(#export-menu:not([hidden]), #camera-panel:not([hidden]), #frame-panel:not([hidden]), .pin-editor.is-docked:not([hidden])) .rail,
+  .app:has(#export-menu:not([hidden]), #camera-panel:not([hidden]), #frame-panel:not([hidden]), #saved-panel:not([hidden]), .pin-editor.is-docked:not([hidden])) .rail,
   .app:is([data-sheet="half"], [data-sheet="full"]) .rail { border-radius: 0; }
   .export-menu > :is(.export-name, .export-frame) { border: 0; }
   .export-menu .export-name, .export-menu .export-frame { gap: var(--space-2); }
@@ -1813,11 +1823,11 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
     background: var(--surface-control); border-radius: var(--radius-control);
   }
   .export-actions { display: grid; gap: var(--space-2); }
-  .help-panel, .saved-panel { position: fixed; left: var(--space-2); right: var(--space-2); top: 64px; width: auto; max-height: calc(100dvh - var(--nav-h) - 80px); }
+  .help-panel { position: fixed; left: var(--space-2); right: var(--space-2); top: 64px; width: auto; max-height: calc(100dvh - var(--nav-h) - 80px); }
 }
 @media (max-width: 760px) { .nav-tab.is-unavailable { color: var(--neutral-400); } }
 @media (max-width: 760px) {
-  .history-buttons, #help-btn, #saved-btn { display: none; }
+  .history-buttons, #help-btn { display: none; }
   .more-menu { right: 0; left: auto; min-width: 200px; }
   .more-menu .menu-item { min-height: 44px; justify-content: center; }
   .more-menu .menu-item:disabled { color: var(--neutral-400); }

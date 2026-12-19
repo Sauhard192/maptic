@@ -42,7 +42,6 @@
             <div class="menu more-menu" id="more-menu" role="menu" hidden>
               <button class="menu-item" role="menuitem" data-proxy="undo-btn">Undo</button>
               <button class="menu-item" role="menuitem" data-proxy="redo-btn">Redo</button>
-              <button class="menu-item" role="menuitem" data-proxy="saved-btn">Saved compositions</button>
               <button class="menu-item" role="menuitem" data-proxy="help-btn">Help and shortcuts</button>
             </div>
           </div>
@@ -97,19 +96,6 @@
                 <svg class="ui-icon export-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
               </button>
               </div>
-            </div>
-          </div>
-          <div class="saved-wrap">
-            <button type="button" class="ui-button ui-button--tertiary icon-button" id="saved-btn" aria-label="Saved compositions" aria-expanded="false" aria-controls="saved-panel" data-tip="Saved compositions">
-              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 10.75 4.5 13.5Z" /></svg>
-            </button>
-            <div class="saved-panel" id="saved-panel" role="dialog" aria-label="Saved compositions" hidden>
-              <div class="saved-head">
-                <h2>Compositions</h2>
-                <button type="button" class="ui-button ui-button--primary saved-save" id="saved-save">Save current</button>
-              </div>
-              <p class="saved-help">Keeps the area, camera, every setting, pins and routes, to open again later.</p>
-              <ul class="saved-list" id="saved-list"></ul>
             </div>
           </div>
           <div class="help-wrap">
@@ -188,6 +174,9 @@
             <button type="button" class="ui-button ui-button--secondary icon-button" id="frame-btn" aria-label="Export frame" aria-expanded="false" aria-controls="frame-panel" data-tip="Export frame">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5v3h-3M11.5 1.5v3h3M4.5 14.5v-3h-3M11.5 14.5v-3h3" /><rect x="5.5" y="5.5" width="5" height="5" rx=".5" /></svg>
             </button>
+            <button type="button" class="ui-button ui-button--secondary icon-button" id="saved-btn" aria-label="Saved compositions" aria-expanded="false" aria-controls="saved-panel" data-tip="Saved compositions">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 10.75 4.5 13.5Z" /></svg>
+            </button>
             <div class="frame-panel" id="frame-panel" role="dialog" aria-label="Export frame" hidden>
               <p class="camera-panel-title">Export frame</p>
               <div class="export-frame-grid" id="frame-panel-grid"></div>
@@ -250,6 +239,15 @@
               Draw on the map
             </button>
           </div>
+          <button type="button" class="link-button empty-saved" id="empty3d-saved" aria-controls="saved-panel" hidden>Open a saved composition</button>
+        </div>
+        <div class="saved-panel" id="saved-panel" role="dialog" aria-label="Saved compositions" hidden>
+          <div class="saved-head">
+            <h2>Compositions</h2>
+            <button type="button" class="ui-button ui-button--primary saved-save" id="saved-save">Save current</button>
+          </div>
+          <p class="saved-help">Keeps the area, camera, every setting, pins and routes, to open again later.</p>
+          <ul class="saved-list" id="saved-list"></ul>
         </div>
         <div class="area-tip" id="area-tip" role="status" hidden>Contours from this area</div>
         <div class="split-handle" id="split-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the map and the scene" data-tip="Drag to resize" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>

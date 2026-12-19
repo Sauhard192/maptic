@@ -1543,7 +1543,7 @@ function liftPreview() {
 function openSheet() {
   if (!phoneMQ.matches) return null;
   if (app.dataset.sheet === "half") return $(".panel.properties");
-  return [cameraPanel, framePanel, $("#export-menu"), document.querySelector(".pin-editor.is-docked")].find((el) => el && !el.hidden) ?? null;
+  return [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu"), document.querySelector(".pin-editor.is-docked")].find((el) => el && !el.hidden) ?? null;
 }
 let sceneCover = -1;
 function syncSceneCover() {
@@ -1578,9 +1578,9 @@ frameBtn.addEventListener("click", () => {
 {
   const watch = new MutationObserver(liftPreview);
   watch.observe(app, { attributes: true, attributeFilter: ["data-sheet"] });
-  for (const el of [cameraPanel, framePanel, $("#export-menu")]) watch.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+  for (const el of [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu")]) watch.observe(el, { attributes: true, attributeFilter: ["hidden"] });
   const sizes = new ResizeObserver(liftPreview);
-  for (const el of [cameraPanel, framePanel, $("#export-menu"), $(".panel.properties")]) sizes.observe(el);
+  for (const el of [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu"), $(".panel.properties")]) sizes.observe(el);
   phoneMQ.addEventListener("change", liftPreview);
 }
 document.addEventListener("pointerdown", (e) => {
@@ -3080,15 +3080,21 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const btn = $("#saved-btn");
   const panel = $("#saved-panel");
   const list = $("#saved-list");
+  const emptyBtn = $("#empty3d-saved");
   const set = (open) => {
+    if (open) { setCameraPanel(false); setFramePanel(false); }
     panel.hidden = !open;
     btn.setAttribute("aria-expanded", String(open));
     if (open) render();
     else deleted = null;
   };
   btn.addEventListener("click", () => set(panel.hidden));
+  // No area yet (the scene and its buttons are hidden): the empty screen offers them.
+  emptyBtn.addEventListener("click", () => set(panel.hidden));
+  const syncEmpty = () => { emptyBtn.hidden = !compositions.list().length; };
+  syncEmpty();
   document.addEventListener("pointerdown", (e) => {
-    if (!panel.hidden && !e.target.closest(".saved-wrap, .more-wrap")) set(false);
+    if (!panel.hidden && !e.target.closest("#saved-panel, #saved-btn, #empty3d-saved")) set(false);
   });
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !panel.hidden && !e.target.closest(".saved-rename-input")) set(false);
@@ -3177,6 +3183,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
 
   function render() {
     const items = compositions.list();
+    syncEmpty();
     list.replaceChildren();
     if (deleted) {
       const li = document.createElement("li");
