@@ -34,9 +34,11 @@ export function countLevels(min, max, interval) {
 
 /**
  * Returns [{ level, lines: [[[x, y], ...], ...] }] in grid coordinates.
+ * With fine, each level also has fineLines: the same lines barely simplified,
+ * for the 3D view (see FINE).
  * A cell crosses level L when some corner is below L and some is at or above it.
  */
-export function traceContours(values, W, H, interval) {
+export function traceContours(values, W, H, interval, { fine = false } = {}) {
   const levels = new Map(); // k -> flat segment list [keyA, ax, ay, keyB, bx, by, ...]
 
   for (let j = 0; j < H - 1; j++) {
@@ -99,7 +101,10 @@ export function traceContours(values, W, H, interval) {
 
   const out = [];
   for (const [k, segs] of levels) {
-    out.push({ level: roundLevel(k * interval), lines: joinSegments(segs) });
+    const raw = joinSegments(segs);
+    const level = { level: roundLevel(k * interval), lines: raw.map((l) => simplify(l, COARSE)) };
+    if (fine) level.fineLines = raw.map((l) => simplify(l, FINE));
+    out.push(level);
   }
   out.sort((x, y) => x.level - y.level);
   return out;
@@ -151,10 +156,17 @@ function joinSegments(segs) {
     const backward = walk(segs[base], s);
     const line = backward.reverse();
     line.push([segs[base + 1], segs[base + 2]], [segs[base + 4], segs[base + 5]], ...forward);
-    if (line.length >= 3) lines.push(simplify(line, 0.25));
+    if (line.length >= 3) lines.push(line);
   }
   return lines;
 }
+
+// Simplification tolerances, in grid cells. The map's lines are flat, so a
+// quarter cell is invisible there. In 3D a line sits at its level on the land,
+// and a straightened line can cut into a hill and be hidden by the surface
+// (gaps on steep slopes, worse up close), so 3D lines keep nearly every point.
+const COARSE = 0.25;
+const FINE = 0.02;
 
 // Ramer–Douglas–Peucker, iterative. Tolerance is in grid cells.
 function simplify(points, tolerance) {

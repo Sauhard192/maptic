@@ -871,7 +871,7 @@ function rebuild() {
     ui.smoothed = smoothGrid(grid.values, grid.W, grid.H, settings.smoothing);
     ui.smoothedPasses = settings.smoothing;
   }
-  const traced = traceContours(ui.smoothed, grid.W, grid.H, interval);
+  const traced = traceContours(ui.smoothed, grid.W, grid.H, interval, { fine: true });
   const levels = traced.map((t) => ({
     ...t,
     index: indexEvery > 0 && Math.abs(Math.round(t.level / interval)) % indexEvery === 0,
@@ -1207,7 +1207,7 @@ function sync3D() {
   update3DEmpty(); // reveal the canvas first, so it has a size to frame
   view3d.setData(
     ui.result
-      ? { grid: ui.result.grid, values: ui.smoothed, levels: ui.result.levels, cellMetres: cellSizeMetres(ui.result.grid) }
+      ? { grid: ui.result.grid, values: ui.smoothed, levels: ui.result.levels.map(({ fineLines, ...l }) => ({ ...l, lines: fineLines ?? l.lines })), cellMetres: cellSizeMetres(ui.result.grid) }
       : null,
     { newArea, camera: newArea ? savedCamera : null },
   );
