@@ -40,12 +40,38 @@ export function createView3D(container) {
   // Zoom is quick: a touchpad scroll or a wheel notch moves about 10%.
   // A touchpad pinch arrives as a ctrl-wheel that OrbitControls already
   // multiplies by 10, so it gets a lower speed to stay controllable.
-  const SPEEDS = { rotateSpeed: 0.6, zoomSpeed: 2.4, panSpeed: 0.7 };
+  const SPEEDS = { rotateSpeed: 0.6, zoomSpeed: 2.4, panSpeed: 1 };
   const PINCH_ZOOM = 1.2;
   Object.assign(controls, SPEEDS);
+  // Panning grabs the land: OrbitControls moves things at the depth of its
+  // orbit centre, which up close often floats in front of the land, so the
+  // land lagged behind the hand. When a drag starts, the pan is scaled by how
+  // much farther the land under the pointer is, so that spot stays under it.
+  let grabScale = 1;
+  const pointers = new Map();
+  function measureGrab() {
+    const pts = [...pointers.values()];
+    const x = pts.reduce((n, p) => n + p.x, 0) / pts.length;
+    const y = pts.reduce((n, p) => n + p.y, 0) / pts.length;
+    const hit = groundPoint(x, y);
+    if (!hit) return 1;
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    const hitDepth = hit.sub(camera.position).dot(forward);
+    const targetDepth = camera.position.distanceTo(controls.target);
+    // Bounded, so a grab near the horizon doesn't fling the view.
+    return THREE.MathUtils.clamp(hitDepth / targetDepth, 0.25, 4);
+  }
+  for (const type of ["pointerup", "pointercancel"]) {
+    renderer.domElement.addEventListener(type, (e) => pointers.delete(e.pointerId), { capture: true });
+  }
   // Hold Alt (Option) for fine control: drag, scroll and arrows move a quarter as much.
   const fineControls = (e) => {
+    if (e.type === "pointerdown") {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      grabScale = measureGrab();
+    }
     for (const [k, v] of Object.entries(SPEEDS)) controls[k] = e.altKey ? v / 4 : v;
+    controls.panSpeed *= grabScale;
     if (e.type === "wheel" && e.ctrlKey) controls.zoomSpeed = e.altKey ? PINCH_ZOOM / 4 : PINCH_ZOOM;
   };
   for (const type of ["pointerdown", "pointermove", "wheel"]) {
@@ -1537,6 +1563,13 @@ export function createView3D(container) {
   // below the surface, then narrow it down. Grid cells, or null for sky.
   const ray = new THREE.Raycaster();
   function groundAt(clientX, clientY) {
+    const p = groundPoint(clientX, clientY);
+    if (!p) return null;
+    const { s, W, H } = toScene;
+    return { gx: p.x / s + W / 2, gy: p.z / s + H / 2 };
+  }
+  // The same, as a point in the scene, or null for sky.
+  function groundPoint(clientX, clientY) {
     if (!toScene) return null;
     const r = renderer.domElement.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), camera);
@@ -1552,9 +1585,7 @@ export function createView3D(container) {
         let a = prev;
         let b = t;
         for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (below(m)) b = m; else a = m; }
-        p.copy(origin).addScaledVector(direction, b);
-        const { s, W, H } = toScene;
-        return { gx: p.x / s + W / 2, gy: p.z / s + H / 2 };
+        return p.copy(origin).addScaledVector(direction, b);
       }
       prev = t;
     }
