@@ -30,19 +30,23 @@ export function createView3D(container) {
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 40000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
+  // Higher settles sooner: drags stop close to where the fingers stop.
+  controls.dampingFactor = 0.16;
   controls.maxPolarAngle = Math.PI * 0.495; // never look from below
   controls.minDistance = 1; // close enough for 50× zoom
   controls.maxDistance = 15000; // far enough for 0.05× zoom
   controls.autoRotateSpeed = 0.6;
-  // Finer than the defaults, for precise framing with the mouse.
-  controls.rotateSpeed = 0.6;
-  controls.zoomSpeed = 0.6;
-  controls.panSpeed = 0.7;
+  // Turning and panning are finer than the defaults, for precise framing.
+  // Zoom is quick: a touchpad scroll or a wheel notch moves about 10%.
+  // A touchpad pinch arrives as a ctrl-wheel that OrbitControls already
+  // multiplies by 10, so it gets a lower speed to stay controllable.
+  const SPEEDS = { rotateSpeed: 0.6, zoomSpeed: 2.4, panSpeed: 0.7 };
+  const PINCH_ZOOM = 1.2;
+  Object.assign(controls, SPEEDS);
   // Hold Alt (Option) for fine control: drag, scroll and arrows move a quarter as much.
-  const SPEEDS = { rotateSpeed: 0.6, zoomSpeed: 0.6, panSpeed: 0.7 };
   const fineControls = (e) => {
     for (const [k, v] of Object.entries(SPEEDS)) controls[k] = e.altKey ? v / 4 : v;
+    if (e.type === "wheel" && e.ctrlKey) controls.zoomSpeed = e.altKey ? PINCH_ZOOM / 4 : PINCH_ZOOM;
   };
   for (const type of ["pointerdown", "pointermove", "wheel"]) {
     renderer.domElement.addEventListener(type, fineControls, { capture: true, passive: true });
