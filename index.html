@@ -4,7 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Maptic</title>
+    <!-- PNG for browsers without SVG icons; the SVG (listed last) wins elsewhere and turns white on dark tabs. -->
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <link rel="manifest" href="site.webmanifest" />
     <link rel="preload" href="/fonts/InterLatin.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
@@ -16,7 +20,7 @@
     </div>
     <div class="app" data-view="3d">
       <header class="topbar">
-        <span class="logo"><svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" transform="translate(5 18.5)" d="M0 -3.75 L10 -3.75 L22 -13.75 L28 -8.75 L38 -8.75 L38 19.75 L28 19.75 L22 14.75 L10 24.75 L0 24.75ZM0 0 L10 0 L22 -10 L28 -5 L38 -5 L38 -2 L28 -2 L22 -7 L10 3 L0 3ZM0 6.75 L10 6.75 L22 -3.25 L28 1.75 L38 1.75 L38 6.25 L28 6.25 L22 1.25 L10 11.25 L0 11.25ZM0 15 L10 15 L22 5 L28 10 L38 10 L38 16 L28 16 L22 11 L10 21 L0 21Z"/></svg>Maptic</span>
+        <span class="logo"><svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" transform="translate(5 17.75)" d="M0 0 L10 0 L22 -10 L28 -5 L38 -5 L38 -0.5 L28 -0.5 L22 -5.5 L10 4.5 L0 4.5ZM0 9 L10 9 L22 -1 L28 4 L38 4 L38 8.5 L28 8.5 L22 3.5 L10 13.5 L0 13.5ZM0 18 L10 18 L22 8 L28 13 L38 13 L38 17.5 L28 17.5 L22 12.5 L10 22.5 L0 22.5Z"/></svg>Maptic</span>
         <span class="topbar-separator" aria-hidden="true"></span>
 
         <form class="search" id="search" role="search" autocomplete="off">
