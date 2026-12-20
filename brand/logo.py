@@ -1,14 +1,17 @@
 """Maptic logo generator: python3 brand/logo.py (from the repo root).
 
-Three stacked ridge lines, each the same mountain profile shifted straight
-down: an exact vertical rhythm. Every line has the same weight and every gap
-is the same, so the mark reads as three even contour lines.
+Three stacked ridge lines, an even vertical rhythm: every line has the same
+weight on the flats and every flat gap is the same. Each lower line's peak
+steps left (LEFTS), so the peaks make a slanted line, and the up-slopes are
+drawn thinner (LEFT_SLOPE) so the lines don't crowd where they step closer.
 """
 import re
 
 PROFILE = (10, 12, 10, 6, 5, 10)  # left flat, run up, rise, run down, drop, right flat
 WEIGHTS = [4.5, 4.5, 4.5]
 GAP = 4.5
+LEFTS = [13, 10, 7]  # each line's left flat; the right flat takes up the rest
+LEFT_SLOPE = 3  # vertical weight of the up-slopes (the flats and down-slopes use WEIGHTS)
 SIZE = 48
 
 def profile(left, run, rise, drun, drop, right):
@@ -17,27 +20,36 @@ def profile(left, run, rise, drun, drop, right):
 
 def fmt(v): return f"{round(v, 3):g}"
 
-def strip(prof, y, t):
-    """The region between the profile at y and at y + t."""
-    top = [(x, py + y) for x, py in prof]
-    bot = [(x, py + y + t) for x, py in reversed(prof)]
-    return "M" + " L".join(f"{fmt(x)} {fmt(y)}" for x, y in top + bot) + "Z"
+def meet(p1, p2, p3, p4):
+    """Where line p1-p2 crosses line p3-p4."""
+    (x1, y1), (x2, y2), (x3, y3), (x4, y4) = p1, p2, p3, p4
+    d = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+    a = x1 * y2 - y1 * x2
+    b = x3 * y4 - y3 * x4
+    return ((a * (x3 - x4) - (x1 - x2) * b) / d, (a * (y3 - y4) - (y1 - y2) * b) / d)
 
-prof = profile(*PROFILE)
+def strip(prof, y, t, ts):
+    """A line: the profile at y down to its copy t lower, with the up-slope only ts deep."""
+    down = lambda p, o: (p[0], p[1] + o)
+    a = meet(down(prof[0], t), down(prof[1], t), down(prof[1], ts), down(prof[2], ts))
+    b = meet(down(prof[1], ts), down(prof[2], ts), down(prof[2], t), down(prof[3], t))
+    outline = prof + [down(prof[4], t), down(prof[3], t), b, a, down(prof[0], t)]
+    return "M" + " L".join(f"{fmt(x)} {fmt(py + y)}" for x, py in outline) + "Z"
+
 rise = PROFILE[2]
-width = prof[-1][0]
+width = sum(PROFILE[i] for i in (0, 1, 3, 5))
+def line_profile(left):
+    l, run, r, drun, drop, right = PROFILE
+    return profile(left, run, r, drun, drop, width - left - run - drun)
 height = rise + sum(WEIGHTS) + GAP * (len(WEIGHTS) - 1)
 ox = (SIZE - width) / 2
 oy = (SIZE - height) / 2 + rise
 transform = f"translate({fmt(ox)} {fmt(oy)})"
 
-bands, gaps, y = [], [], 0
-for i, t in enumerate(WEIGHTS):
-    bands.append(strip(prof, y, t))
-    y += t
-    if i < len(WEIGHTS) - 1:
-        gaps.append(strip(prof, y, GAP))
-        y += GAP
+bands, y = [], 0
+for t, left in zip(WEIGHTS, LEFTS):
+    bands.append(strip(line_profile(left), y, t, LEFT_SLOPE))
+    y += t + GAP
 mark = "".join(bands)
 
 def svg(d, fill="currentColor", rule=""):
