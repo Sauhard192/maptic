@@ -4,14 +4,16 @@ Three stacked ridge lines, an even vertical rhythm: every line has the same
 weight on the flats and every flat gap is the same. Each lower line's peak
 steps left (LEFTS), so the peaks make a slanted line, and the up-slopes are
 drawn thinner (LEFT_SLOPE) so the lines don't crowd where they step closer.
+Every bend is softened by a small fillet (ROUND); the line ends stay square.
 """
-import re
+import math, re
 
 PROFILE = (10, 12, 10, 6, 5, 10)  # left flat, run up, rise, run down, drop, right flat
 WEIGHTS = [4.5, 4.5, 4.5]
 GAP = 4.5
 LEFTS = [13, 10, 7]  # each line's left flat; the right flat takes up the rest
 LEFT_SLOPE = 3  # vertical weight of the up-slopes (the flats and down-slopes use WEIGHTS)
+ROUND = 1.5  # fillet at each peak and base bend
 SIZE = 48
 
 def profile(left, run, rise, drun, drop, right):
@@ -34,7 +36,22 @@ def strip(prof, y, t, ts):
     a = meet(down(prof[0], t), down(prof[1], t), down(prof[1], ts), down(prof[2], ts))
     b = meet(down(prof[1], ts), down(prof[2], ts), down(prof[2], t), down(prof[3], t))
     outline = prof + [down(prof[4], t), down(prof[3], t), b, a, down(prof[0], t)]
-    return "M" + " L".join(f"{fmt(x)} {fmt(py + y)}" for x, py in outline) + "Z"
+    return rounded([(x, py + y) for x, py in outline], ROUND, square={0, 4, 5, 9})
+
+def rounded(pts, r, square):
+    """A closed path through pts, each corner not in square cut by a quadratic fillet of radius r."""
+    d = ""
+    for i, p in enumerate(pts):
+        if i in square or r <= 0:
+            d += f" L{fmt(p[0])} {fmt(p[1])}"
+            continue
+        a, c = pts[i - 1], pts[(i + 1) % len(pts)]
+        la, lc = math.dist(a, p), math.dist(p, c)
+        k = min(r, la / 2, lc / 2)
+        s = (p[0] + (a[0] - p[0]) * k / la, p[1] + (a[1] - p[1]) * k / la)
+        e = (p[0] + (c[0] - p[0]) * k / lc, p[1] + (c[1] - p[1]) * k / lc)
+        d += f" L{fmt(s[0])} {fmt(s[1])} Q{fmt(p[0])} {fmt(p[1])} {fmt(e[0])} {fmt(e[1])}"
+    return "M" + d[2:] + "Z"
 
 rise = PROFILE[2]
 width = sum(PROFILE[i] for i in (0, 1, 3, 5))
