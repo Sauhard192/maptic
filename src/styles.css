@@ -396,8 +396,8 @@ button:focus-visible, input:focus-visible {
   cursor: pointer;
   transition: background var(--duration-hover) var(--ease-standard), color var(--duration-hover) var(--ease-standard);
 }
-.choices .choice-option:hover:not([aria-pressed="true"]) { color: var(--text-primary); }
-.choices .choice-option[aria-pressed="true"] {
+.choices .choice-option:hover:not([aria-pressed="true"], [aria-selected="true"]) { color: var(--text-primary); }
+.choices .choice-option:is([aria-pressed="true"], [aria-selected="true"]) {
   background: var(--surface-selected);
   color: var(--text-selected);
   box-shadow: var(--shadow-control);
@@ -1359,12 +1359,12 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   border: 0;
   border-radius: var(--radius-small);
   background: transparent;
-  color: var(--text-on-tonal); /* brand: this option is changed */
+  color: var(--text-secondary); /* grey, as Kinet's section resets: showing up is the signal */
   cursor: pointer;
   transition: background var(--duration-hover) var(--ease-standard), color var(--duration-hover) var(--ease-standard);
 }
 .reset-btn .ui-icon { width: 13px; height: 13px; }
-.reset-btn:hover { background: var(--surface-hover); }
+.reset-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
 .reset-btn:focus-visible { outline: 2px solid var(--border-focus, var(--brand-500)); outline-offset: 1px; }
 .reset-btn[hidden] { display: none; }
 .switch-label > .reset-btn { margin-left: calc(-1 * var(--space-1)); margin-right: auto; }
@@ -1379,6 +1379,22 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   right: var(--space-5);
   border-top: var(--border-width-default) solid var(--border-subtle);
 }
+/* Two tabs: Style (the scene's look) and Places (peaks, pins, routes).
+   main.js sets data-sheet-for; the phone's bottom bar sets it too. */
+.panel-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-4) var(--space-4) 0;
+  background: var(--surface-panel);
+}
+.panel-tabs .choices { margin: 0; }
+.app[data-sheet-for="places"] .property-section:not([data-group="places"]),
+.app[data-sheet-for="style"] .property-section:not([data-group="style"]),
+.app[data-sheet-for="places"] :is(.credits, .reset-all) { display: none; }
+/* No line above a tab's first section. */
+.app[data-sheet-for="style"] .property-section:nth-child(1 of [data-group="style"])::before,
+.app[data-sheet-for="places"] .property-section:nth-child(1 of [data-group="places"])::before { display: none; }
 /* On the map the first visible section is Contour: no line above it. */
 .app:not([data-view="3d"]) #contour-section::before { display: none; }
 
@@ -1713,10 +1729,8 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   }
   .area-done .ui-button { min-width: 140px; box-shadow: var(--shadow-popover); }
   .app[data-area-mode="on"] :is(.status, .loader) { bottom: calc(var(--space-4) + 60px); }
-  /* The sheet shows one home: Places or Style. */
-  .app[data-sheet-for="places"] .property-section:not([data-group="places"]),
-  .app[data-sheet-for="style"] .property-section:not([data-group="style"]),
-  .app[data-sheet-for="places"] :is(.credits, .reset-all) { display: none; }
+  /* The bottom bar picks the sheet's tab. */
+  .panel-tabs { display: none; }
   .app[data-view="3d"] :is(.status, .loader, .stage-hint) { left: 50%; }
   .loader, .status { bottom: var(--space-4); }
   .status { max-width: calc(100% - var(--space-6)); white-space: normal; text-align: center; border-radius: var(--radius-control); }

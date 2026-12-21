@@ -2169,6 +2169,18 @@ function syncBoldWidth() {
 }
 syncBoldWidth();
 
+/* ---------- Panel tabs: Style and Places, remembered between visits ---------- */
+// The phone's bottom bar picks the same two tabs (see setSheet).
+const TAB_KEY = "maptic:panelTab";
+function setPanelTab(group, { save = true } = {}) {
+  if (app.dataset.sheetFor !== group) $("#settings-panel").scrollTop = 0;
+  app.dataset.sheetFor = group;
+  for (const t of document.querySelectorAll(".panel-tabs [role=tab]")) t.setAttribute("aria-selected", String(t.dataset.tab === group));
+  if (save) localStorage.setItem(TAB_KEY, group);
+}
+setPanelTab(localStorage.getItem(TAB_KEY) === "places" ? "places" : "style", { save: false });
+for (const t of document.querySelectorAll(".panel-tabs [role=tab]")) t.addEventListener("click", () => setPanelTab(t.dataset.tab));
+
 /* ---------- Panel sections: accordions, remembered between visits ---------- */
 {
   const KEY = "maptic:collapsed";
@@ -2639,6 +2651,7 @@ function syncPinMarkers() {
         if (dragged) return; // a drag isn't a click
         openMapEditor(pins.find((q) => q.id === p.id));
         openPin = p.id;
+        setPanelTab("places");
         renderPinList();
         pinList.querySelector(`[data-pin="${p.id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       });
@@ -2656,6 +2669,7 @@ function addPin(lngLat, label) {
   const id = Math.random().toString(36).slice(2, 9);
   pins.push({ id, lat: lngLat.lat, lon: lngLat.lng, label: label ?? `Pin ${pins.length + 1}`, ...pinStyle });
   pinsChanged(); // its editor opens next to it, so the list stays as it is
+  setPanelTab("places"); // the new pin shows in the list
   if ($("#status").dataset.state === "hint") setStatus("");
 }
 
@@ -3268,7 +3282,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   // One sheet, two homes: Places (peaks, pins, routes) and Style (the scene's look).
   function setSheet(state, group = app.dataset.sheetFor || "style") {
     app.dataset.sheet = state;
-    app.dataset.sheetFor = group;
+    setPanelTab(group, { save: false });
     navPlaces.setAttribute("aria-pressed", String(state !== "closed" && group === "places"));
     navStyle.setAttribute("aria-pressed", String(state !== "closed" && group === "style"));
     if (state !== "closed") {
