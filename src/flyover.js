@@ -8,7 +8,6 @@
 import { download } from "./export.js";
 import { mapArt } from "./map-art.js";
 import { cardLength, drawCard, routeShape, CARD_COVERS } from "./route-card.js";
-import { createSelect } from "./ui.js";
 
 const FPS = 30;
 const SHORT_SIDE = 1080; // video px on its shorter side
@@ -31,7 +30,7 @@ function distance([lon0, lat0], [lon1, lat1]) {
  * app: the page's root. getRoutes(), getRoute(id), show(route), rename(route, name), addRoute(),
  * getShape() → "view" or "w:h", clear() puts away menus and sheets,
  * openSettings() opens the settings sheet on phones,
- * onLayout() after the page's columns change, getView() → the 3D view or null,
+ * foldMap(on) folds the map away, or puts it back; onFollow() when the followed route changes, getView() → the 3D view or null,
  * getGrid() → the loaded elevation or null, toGrid(lon, lat) → [gx, gy],
  * heightAt(lon, lat) → metres, hasArea(), getAreaKey(), isInside(route), fitArea(route), save(),
  * setStatus(text, state), fileName(route).
@@ -300,17 +299,11 @@ export function createFlyover(host) {
   }
 
   /* ---------- Opening and closing ---------- */
-  const names = []; // the route picker's options, kept in step with the routes
-  const picker = createSelect($("#video-route"), {
-    options: names,
-    value: null,
-    format: (v) => names.find((o) => o.value === v)?.label ?? "Choose a route",
-    onChange: (v) => { const r = host.getRoute(v); if (r) follow(r); },
-  });
-  $("#video-route .select-trigger").setAttribute("aria-label", "Route to follow");
-  const nameInput = $("#video-name");
-  nameInput.addEventListener("input", () => { const r = route(); if (r) host.rename(r, nameInput.value); });
-  nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") nameInput.blur(); });
+  // The Routes section's own list and buttons, borrowed while in Flyover, so
+  // there's one place for routes and nothing is built twice.
+  const routeHome = $("#section-routes");
+  const routeSlot = $("#video-routes");
+  const routeTools = [$("#route-list"), $("#route-add"), $("#route-help")];
   /** A route's name changed: show it everywhere, without planning the flight again. */
   function renamed() {
     if (!shown) return;
@@ -326,13 +319,9 @@ export function createFlyover(host) {
     $("#mode-flyover").setAttribute("aria-pressed", String(shown));
     if (!shown) return;
     const routes = host.getRoutes();
-    names.splice(0, names.length, ...routes.map((r) => ({ value: r.id, label: r.name || "Route" })));
-    picker.set(id);
     $("#video-empty").hidden = routes.length > 0;
     $("#video-route-group").hidden = !routes.length;
     for (const part of app.querySelectorAll("[data-needs-route]")) part.hidden = id == null;
-    const name = route()?.name ?? "";
-    if (nameInput.value !== name) nameInput.value = name; // leaves the caret alone while typing
   }
   /** Switches to Flyover, on this route or the likeliest one. */
   function show(r) {
@@ -346,7 +335,10 @@ export function createFlyover(host) {
     const pick = r ?? routes.find((q) => q.visible) ?? routes[0];
     syncPanel();
     if (!pick) host.openSettings(); // phones: nothing to play yet, so the way to add a route
-    if (!wasShown) host.onLayout();
+    if (!wasShown) {
+      routeSlot.append(...routeTools);
+      host.foldMap(true); // the scene leads; the strip beside it opens the map
+    }
     if (pick && (r || id == null)) follow(pick);
   }
   /** Back to Poster, with the scene as it was. */
@@ -355,8 +347,9 @@ export function createFlyover(host) {
     leave();
     shown = false;
     delete app.dataset.video;
+    routeHome.prepend(...routeTools);
     syncPanel();
-    host.onLayout();
+    host.foldMap(false);
   }
   function follow(r) {
     if (id === r.id) { play(); return; }
@@ -367,6 +360,7 @@ export function createFlyover(host) {
     along = 0;
     app.dataset.flyover = "on";
     syncPanel();
+    host.onFollow();
     if (!host.isInside(r)) {
       host.fitArea(r); // it starts once the land has loaded (refresh)
       host.setStatus("Area fitted to the route, to follow all of it", "hint");
@@ -393,6 +387,7 @@ export function createFlyover(host) {
       else { view.setCamera({ fov: 30 }); view.resetView(); }
     }
     home = homeArea = null;
+    host.onFollow();
   }
   /** The routes, the area or the land changed: take it in. */
   function refresh() {
@@ -406,7 +401,14 @@ export function createFlyover(host) {
     syncPanel();
     if (id == null) return;
     const r = route();
-    if (!r || !r.visible || !host.hasArea()) { leave(); return; }
+    if (!r || !r.visible) {
+      // It was removed or hidden: on to another, if there is one.
+      leave();
+      const next = routes.find((q) => q.visible);
+      if (next) follow(next);
+      return;
+    }
+    if (!host.hasArea()) { leave(); return; }
     const view = host.getView();
     const grid = host.getGrid();
     if (!view?.hasData() || !grid) { pause(); return; } // still loading
@@ -429,7 +431,7 @@ export function createFlyover(host) {
   // The scene takes the video's shape, as large as fits above the bar.
   const area = $("#video-area");
   function fit() {
-    if (el.hidden || exporting) return;
+    if (!el.offsetHeight || exporting) return; // hidden, or behind the map on phones
     app.style.setProperty("--flyover-h", `${el.offsetHeight + 12}px`);
     app.dataset.videoFrame = "on";
     const w = area.clientWidth;
@@ -696,6 +698,11 @@ export function createFlyover(host) {
   return {
     show,
     fit,
+    pause,
+    /** In Flyover mode? */
+    get shown() { return shown; },
+    /** The route being followed, if any. */
+    get route() { return route(); },
     renamed,
     close,
     refresh,

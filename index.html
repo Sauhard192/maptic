@@ -410,11 +410,8 @@
           <section class="video-group" id="video-route-group">
             <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-video-route"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="12" r="1.5" /><circle cx="12" cy="4" r="1.5" /><path d="M5.5 12h4a2 2 0 0 0 0-4h-3a2 2 0 0 1 0-4h4" /></svg>Flyover route<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
             <div class="section-body stack" id="section-video-route">
-              <div class="select" id="video-route" aria-label="Route to follow"></div>
-              <div class="field" data-needs-route>
-                <label class="field-label" for="video-name"><span>Name</span></label>
-                <input class="pin-label" id="video-name" type="text" spellcheck="false" autocomplete="off" placeholder="Route" />
-              </div>
+              <!-- The Routes section's list moves in here (flyover.js). -->
+              <div class="stack" id="video-routes"></div>
               <div class="field" data-needs-route>
                 <span class="field-label"><span>Section</span><button type="button" class="reset-btn" data-fly-reset="start end" aria-label="Reset section" data-tip="Reset to default" hidden><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.75 8a5.25 5.25 0 1 0 1.6-3.8M2.75 2.25v3h3" /></svg></button><span class="field-value" id="video-section"></span></span>
                 <p class="helper">Drag the blue handles under the scene to trim the route.</p>
@@ -638,7 +635,7 @@
           </div>
         </section>
 
-        <section class="property-section" data-group="places">
+        <section class="property-section" id="routes-group" data-group="places">
           <h2 class="section-title"><button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-routes"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="12" r="1.5" /><circle cx="12" cy="4" r="1.5" /><path d="M5.5 12h4a2 2 0 0 0 0-4h-3a2 2 0 0 1 0-4h4" /></svg>Routes<svg class="ui-icon section-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg></button></h2>
           <div class="section-body stack" id="section-routes">
             <ul class="pin-list route-list" id="route-list"></ul>

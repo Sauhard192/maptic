@@ -389,6 +389,24 @@ function areaPolygon(a) {
 }
 
 function setArea(area, { regenerate = true } = {}) {
+  const followed = area && flyover?.route;
+  if (followed) {
+    // In Flyover the area always holds the whole route: it stops at the
+    // route's edges, or grows to take it in.
+    const r = routeBounds(followed.segments);
+    const mx = Math.max((r.east - r.west) * 0.04, 0.002);
+    const my = Math.max((r.north - r.south) * 0.04, 0.0015);
+    const b = { west: r.west - mx, east: r.east + mx, south: r.south - my, north: r.north + my };
+    const apart = area.west > b.east || area.east < b.west || area.south > b.north || area.north < b.south;
+    if (apart && regenerate && ui.area) {
+      setStatus("That area leaves out the route: switch to Poster to map somewhere else", "hint");
+      return;
+    }
+    area = normalise({
+      west: Math.min(area.west, b.west), east: Math.max(area.east, b.east),
+      south: Math.min(area.south, b.south), north: Math.max(area.north, b.north),
+    });
+  }
   ui.area = area;
   map.getSource("area")?.setData(area ? areaPolygon(area) : empty);
   for (const { corner, marker } of handles) {
@@ -1283,17 +1301,18 @@ const phoneMQ = matchMedia("(max-width: 760px)");
 const FOLD_KEY = "maptic:mapFolded";
 function setMapFolded(folded, save = true) {
   app.dataset.map = folded ? "folded" : "open";
-  if (save) localStorage.setItem(FOLD_KEY, folded ? "1" : "0");
+  if (save && !flyover?.shown) localStorage.setItem(FOLD_KEY, folded ? "1" : "0");
   if (folded) closeMenus();
   requestAnimationFrame(() => map.resize().redraw());
 }
-{
+// Tablets start with the map folded, so the scene has room.
+function foldedByDefault() {
   const saved = localStorage.getItem(FOLD_KEY);
-  // Tablets start with the map folded, so the scene has room.
-  setMapFolded(saved == null ? matchMedia("(max-width: 1024px)").matches : saved === "1", false);
+  return saved == null ? matchMedia("(max-width: 1024px)").matches : saved === "1";
 }
+setMapFolded(foldedByDefault(), false);
 function setAreaMode(on) {
-  if (on) flyover?.close();
+  if (on) flyover?.pause();
   app.dataset.areaMode = on ? "on" : "off";
   $("#nav-area")?.setAttribute("aria-pressed", String(on));
   closeMenus();
@@ -1304,7 +1323,6 @@ function setAreaMode(on) {
 setAreaMode(false);
 // Brings the map on screen: unfolds it, or opens Area mode on phones.
 function openMap() {
-  flyover?.close(); // the map is in Poster
   if (phoneMQ.matches) setAreaMode(true);
   else if (app.dataset.map === "folded") setMapFolded(false);
   if (!phoneMQ.matches) tips.onMap();
@@ -2470,7 +2488,8 @@ flyover = createFlyover({
   getShape: () => settings3d.exportAspect,
   rename: (r, name) => renameRoute(r, name),
   addRoute: () => $("#route-upload").click(),
-  onLayout: () => requestAnimationFrame(() => map.resize().redraw()),
+  foldMap: (on) => setMapFolded(on || foldedByDefault(), false),
+  onFollow: () => renderRouteList(),
   clear: () => {
     if (phoneMQ.matches) { $("#sheet-close").click(); setAreaMode(false); }
     closeMenus();
@@ -2562,6 +2581,9 @@ function renderRouteList() {
     const li = document.createElement("li");
     li.className = "pin-row route-row";
     li.dataset.route = r.id;
+    const followed = flyover?.route === r;
+    li.classList.toggle("is-followed", followed);
+    if (followed) li.setAttribute("aria-current", "true");
     const open = openRoute === r.id;
     li.innerHTML = `
       <div class="pin-row-main">
@@ -3051,6 +3073,8 @@ function applyDoc(state) {
     // The area is drawn once the map's sources exist (see map "load").
     const current = ui.area ?? pendingArea ?? null;
     if (!sameArea(state.area ?? null, current)) {
+      // Undone to an area without the followed route: that belongs to Poster.
+      if (state.area && flyover?.route && !inside(routeBounds(flyover.route.segments), state.area)) flyover.close();
       if (!state.area) { pendingArea = null; clearArea(); }
       else if (map.getSource("area")) setArea(state.area);
       else pendingArea = state.area;

@@ -2086,7 +2086,7 @@ body.is-dropping::after {
    The player sits along the bottom of the scene; --flyover-h (its height,
    set by flyover.js) keeps notes, buttons and the frame preview above it. */
 .flyover {
-  position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-3); z-index: var(--z-index-raised);
+  position: absolute; left: calc(var(--scene-left, 0px) + var(--space-3)); right: var(--space-3); bottom: var(--space-3); z-index: var(--z-index-raised);
   display: flex; flex-direction: column; gap: var(--space-2);
   max-width: 920px; margin-inline: auto; padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-card); background: var(--surface-panel); box-shadow: var(--shadow-popover);
@@ -2167,22 +2167,21 @@ body.is-dropping::after {
 .video-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; color: var(--text-secondary); font-size: var(--text-label-size); }
 .video-empty strong { color: var(--text-primary); font-weight: var(--font-weight-medium); }
 .video-empty .ui-button { margin-top: var(--space-2); }
-@media (min-width: 761px) {
-  .app[data-video="on"] :is(#map, .stage-tools, .split-handle, .area-tip, .map-strip, .scene-area-btn) { display: none !important; }
-  .app[data-video="on"] .stage > :is(.scene3d, .stage-empty) { left: 0; }
-  .app[data-video="on"] .stage > :is(.status, .stage-hint, .loader) { left: 50%; }
-}
+.app[data-video="on"] :is(#routes-group, .scene-area-btn) { display: none !important; }
+/* The area can't be cleared while a route needs it. */
+.app[data-flyover="on"] #clear-area { display: none; }
+/* The route being followed: marked, without the buttons that would leave it. */
+.app[data-video="on"] .route-row.is-followed { padding: var(--space-2); margin-inline: calc(-1 * var(--space-2)); border-radius: var(--radius-control); background: var(--surface-nav-selected); }
+.app[data-video="on"] .route-row.is-followed :is(.route-fly, .route-visible) { display: none; }
 @media (max-width: 760px) {
   .rail-divider { flex: none; align-self: center; width: 1px; height: 28px; background: var(--border-subtle); }
-  /* The area is picked in Poster; the player has its own Export. */
-  .app[data-video="on"] :is(#nav-area, #nav-export) { display: none !important; }
+  .app[data-video="on"] #nav-export { display: none !important; } /* the player has its own */
+  .app[data-area-mode="on"] .flyover { display: none; }
 }
 
-/* Route names, in the Places list and in Flyover's settings. */
+/* Route names */
 .route-name { text-overflow: ellipsis; cursor: text; }
 .route-name:hover:not(:focus) { border-color: var(--border-hover); }
-.video-panel #video-name { flex: none; width: 100%; }
-@media (pointer: coarse) { .video-panel #video-name { min-height: 44px; font-size: var(--text-input-mobile-size); } }
 
 /* The video's settings, under the timeline. They wrap when the scene is
    narrow; on phones they scroll sideways, with Export kept in view. */
@@ -2213,7 +2212,7 @@ body.is-dropping::after {
 
 /* While following a route the scene is the video's frame: flyover.js sizes
    it inside .video-area, the room above the bar. */
-.video-area { position: absolute; inset: var(--space-3) var(--space-3) calc(var(--flyover-h, 0px) + var(--space-3)); visibility: hidden; pointer-events: none; }
+.video-area { position: absolute; inset: var(--space-3) var(--space-3) calc(var(--flyover-h, 0px) + var(--space-3)) calc(var(--scene-left, 0px) + var(--space-3)); visibility: hidden; pointer-events: none; }
 .app:not([data-view="3d"]) .flyover { display: none; }
 .app[data-video-frame="on"] .stage { background: var(--surface-control); }
 .app[data-video-frame="on"] .stage > #scene3d { right: auto; bottom: auto; border-radius: var(--radius-small); }
@@ -2242,3 +2241,18 @@ body.is-dropping::after {
 .flyover-lane.is-ending .flyover-scene i { opacity: 1; }
 .flyover-lane.is-ending .flyover-head-mark { opacity: 0; }
 @media (pointer: coarse) { .flyover-scene { height: 44px; } }
+
+/* Where the scene starts, beside the map or its strip. */
+@media (min-width: 761px) {
+  .app[data-map="open"] .stage { --scene-left: calc(var(--split) + var(--gap) / 2); }
+  .app[data-map="folded"] .stage { --scene-left: calc(40px + var(--gap)); }
+  /* Left sidebar: the same space all round, with corners that follow it. */
+  .rail { padding: var(--space-2); }
+  .nav-tab { min-height: 52px; padding: var(--space-1) 0; border-radius: max(var(--radius-small), calc(var(--radius-panel) - var(--space-2))); }
+}
+/* Beside the open map the bar is narrow: its settings and Export wrap as one row. */
+@media (min-width: 761px) {
+  .flyover-controls { flex-wrap: wrap; gap: var(--space-2); }
+  .flyover-options { display: contents; }
+  #flyover-export { margin-left: auto; }
+}
