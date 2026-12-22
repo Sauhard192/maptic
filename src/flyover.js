@@ -39,7 +39,9 @@ export function createFlyover(host) {
   const { app } = host;
   const el = $("#flyover");
   const stats = $("#flyover-stats");
+  const lane = $("#flyover-lane"); // the timeline: the route, then the ending
   const track = $("#flyover-track");
+  const endScene = $("#flyover-scene");
   const playBtn = $("#flyover-play");
   const handles = Object.fromEntries([...track.querySelectorAll("[data-handle]")].map((b) => [b.dataset.handle, b]));
 
@@ -157,6 +159,27 @@ export function createFlyover(host) {
     const d = line.heights.map((h, i) => `${i ? "L" : "M"}${i} ${(38 - ((h - lo) / span) * 34).toFixed(1)}`).join("");
     track.querySelector(".flyover-profile").setAttribute("d", `${d}L${STEPS} 40L0 40Z`);
   }
+  // How the timeline is divided, where following the route stops, and the
+  // ending as a small picture of the route's shape.
+  function drawTimeline(f, r) {
+    lane.firstElementChild.style.flexGrow = flightLength(f);
+    endScene.style.flexGrow = endingLength(f);
+    // Flown backwards, the profile is mirrored: time always runs to the right.
+    track.classList.toggle("is-reversed", f.reverse);
+    lane.style.setProperty("--finish", f.reverse ? 1 - f.start : f.end);
+    if (!f.ending) return;
+    const all = routeShape(line.points, line.at, f.start, f.end, f.reverse);
+    const every = Math.ceil(all.length / 150);
+    const shape = all.filter((_, i) => i % every === 0 || i === all.length - 1);
+    const xs = shape.map((p) => p[0]);
+    const ys = shape.map((p) => p[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const k = Math.min(44 / (x1 - x0 || 1e-6), 24 / (y1 - y0 || 1e-6));
+    const d = shape.map(([x, y], i) => `${i ? "L" : "M"}${(24 + (x - (x0 + x1) / 2) * k).toFixed(1)} ${(14 + (y - (y0 + y1) / 2) * k).toFixed(1)}`).join("");
+    const path = endScene.querySelector("path");
+    path.setAttribute("d", d);
+    path.style.stroke = r.colour;
+  }
   function sync() {
     const r = route();
     if (!r) return;
@@ -166,8 +189,9 @@ export function createFlyover(host) {
     }
     for (const input of app.querySelectorAll("input[data-fly]")) input.checked = f[input.dataset.fly];
     for (const b of app.querySelectorAll("[data-fly-reset]")) b.hidden = b.dataset.flyReset.split(" ").every((k) => f[k] === FLY_DEFAULTS[k]);
-    $("#video-show-ending").hidden = !f.ending;
+    endScene.hidden = !f.ending;
     if (!line) return;
+    drawTimeline(f, r);
     const section = (f.end - f.start) * line.length;
     $("#video-section").textContent = `${(section / 1000).toFixed(section < 10000 ? 2 : 1)} km · ↑ ${metres(climbTo(f.reverse ? f.start : f.end, f))}`;
     track.style.setProperty("--start", f.start);
@@ -182,6 +206,11 @@ export function createFlyover(host) {
     const f = setup();
     const p = position(f);
     track.style.setProperty("--at", p);
+    // The head moves on into the ending.
+    const into = f.ending ? clamp((time - flightLength(f)) / endingLength(f), 0, 1) : 0;
+    lane.classList.toggle("is-ending", into > 0);
+    endScene.style.setProperty("--at", into);
+    endScene.setAttribute("aria-valuenow", String(Math.round(into * 100)));
     handles.at.setAttribute("aria-valuenow", String(Math.round(p * 100)));
     handles.at.setAttribute("aria-valuetext", `${((p * line.length) / 1000).toFixed(1)} km`);
     $("#flyover-time").textContent = `${clock(time)} / ${clock(f.length)}`;
@@ -458,7 +487,6 @@ export function createFlyover(host) {
     replan(() => Math.max(0, flightLength() - 0.5)); // from just before it starts
     play();
   }
-  $("#video-show-ending").addEventListener("click", playEnding);
   app.addEventListener("click", (e) => {
     if (id == null) return;
     const reset = e.target.closest("[data-fly-reset]");
@@ -501,33 +529,48 @@ export function createFlyover(host) {
   let pointerX = 0;
   const pointerAt = () => {
     const b = track.getBoundingClientRect();
-    return clamp((pointerX - b.left) / b.width, 0, 1);
+    const p = clamp((pointerX - b.left) / b.width, 0, 1);
+    return setup().reverse ? 1 - p : p;
   };
-  track.addEventListener("pointerdown", (e) => {
+  function dragTo() {
+    const b = endScene.getBoundingClientRect(); // no width while it's off
+    if (dragging === "at" && b.width && pointerX >= b.left) {
+      const f = setup();
+      seek(flightLength(f) + clamp((pointerX - b.left) / b.width, 0, 1) * endingLength(f));
+    } else moveHandle(dragging, pointerAt());
+  }
+  lane.addEventListener("pointerdown", (e) => {
     if (!line || e.button) return;
     e.preventDefault();
     pause();
     dragging = e.target.closest("[data-handle]")?.dataset.handle ?? "at";
-    handles[dragging].focus({ preventScroll: true });
-    track.setPointerCapture(e.pointerId);
+    (endScene.contains(e.target) ? endScene : handles[dragging]).focus({ preventScroll: true });
+    lane.setPointerCapture(e.pointerId);
     pointerX = e.clientX;
-    if (dragging === "at") moveHandle("at", pointerAt());
+    if (dragging === "at") dragTo();
   });
-  track.addEventListener("pointermove", (e) => {
+  lane.addEventListener("pointermove", (e) => {
     if (!dragging) return;
     pointerX = e.clientX;
     // Once a frame: trimming plans the flight again.
-    queued ||= requestAnimationFrame(() => { queued = 0; if (dragging && line) moveHandle(dragging, pointerAt()); });
+    queued ||= requestAnimationFrame(() => { queued = 0; if (dragging && line) dragTo(); });
   });
-  for (const type of ["pointerup", "pointercancel"]) track.addEventListener(type, () => { dragging = null; });
-  track.addEventListener("keydown", (e) => {
-    const which = e.target.dataset?.handle;
+  for (const type of ["pointerup", "pointercancel"]) lane.addEventListener(type, () => { dragging = null; });
+  lane.addEventListener("keydown", (e) => {
+    const which = endScene.contains(e.target) ? "ending" : e.target.dataset?.handle;
     const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
     if (!which || !by || !line) return;
     e.preventDefault();
     pause();
     const f = setup();
-    moveHandle(which, (which === "at" ? position(f) : f[which]) + by * (e.shiftKey ? 0.05 : 0.01));
+    const flight = flightLength(f);
+    // In the ending, or stepping into it: by time.
+    if (which === "ending" || (which === "at" && (time > flight || (by > 0 && time >= flight - 0.01)))) {
+      seek(Math.max(which === "ending" ? flight : 0, time, by > 0 ? flight : 0) + by * (e.shiftKey ? 1 : 0.25));
+      return;
+    }
+    const step = by * (e.shiftKey ? 0.05 : 0.01) * (f.reverse ? -1 : 1);
+    moveHandle(which, (which === "at" ? position(f) : f[which]) + step);
   });
 
   // Touching the scene stops the flight, to look around; play picks it up again.

@@ -2215,7 +2215,7 @@ body.is-dropping::after {
 .flyover-toggle:hover span { border-color: var(--border-hover); }
 .flyover-toggle input:checked + span { border-color: var(--brand-500); background: var(--surface-nav-selected); color: var(--text-nav-selected); }
 .flyover-toggle input:focus-visible + span { outline: 2px solid var(--border-focus, var(--brand-500)); outline-offset: 1px; }
-.flyover-options [hidden], #video-show-ending[hidden] { display: none; }
+.flyover-options [hidden], .flyover-scene[hidden] { display: none; }
 #flyover-export { flex: none; }
 @media (pointer: coarse) { .flyover-toggle span { min-height: 44px; } }
 @media (max-width: 760px) {
@@ -2232,3 +2232,25 @@ body.is-dropping::after {
 @media (max-width: 760px) {
   .video-area { inset: var(--space-2) var(--space-2) calc(var(--sheet-cover, 0px) + var(--flyover-h, 0px) + var(--space-1)); }
 }
+
+/* The timeline: the route with a flag where following it stops, then the
+   ending as a scene of its own. */
+.flyover-lane { display: flex; flex: 1; min-width: 0; gap: var(--space-2); touch-action: none; }
+.flyover-course { position: relative; flex: 1 1 0; min-width: 0; }
+.flyover-track.is-reversed { transform: scaleX(-1); }
+.flyover-finish { position: absolute; top: 0; left: calc(var(--finish, 1) * 100% - 11px); width: 12px; height: 100%; overflow: visible; pointer-events: none; }
+.flyover-finish-line { fill: none; stroke: var(--text-primary); stroke-width: 1.5; }
+.flyover-finish-flag { fill: var(--text-primary); }
+.flyover-scene {
+  position: relative; flex: 1 1 0; min-width: 52px; height: 40px; padding: 0; overflow: hidden; cursor: pointer; touch-action: none;
+  border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-control);
+}
+.flyover-scene:hover { border-color: var(--border-hover); }
+.flyover-lane.is-ending .flyover-scene { border-color: var(--brand-500); }
+.flyover-scene:focus-visible { outline: 2px solid var(--border-focus, var(--brand-500)); outline-offset: 1px; }
+.flyover-scene svg { display: block; width: 48px; max-width: 100%; height: 28px; margin: auto; }
+.flyover-scene path { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.flyover-scene i { position: absolute; top: 0; bottom: 0; left: calc(var(--at, 0) * (100% - 2px)); width: 2px; background: var(--text-primary); opacity: 0; }
+.flyover-lane.is-ending .flyover-scene i { opacity: 1; }
+.flyover-lane.is-ending .flyover-head-mark { opacity: 0; }
+@media (pointer: coarse) { .flyover-scene { height: 44px; } }

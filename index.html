@@ -286,18 +286,25 @@
               <svg class="ui-icon flyover-icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10l8-5z" /></svg>
               <svg class="ui-icon flyover-icon-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9" /></svg>
             </button>
-            <div class="flyover-track" id="flyover-track">
-              <svg viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true"><path class="flyover-profile" /></svg>
-              <i class="flyover-cut" data-cut="start"></i>
-              <i class="flyover-cut" data-cut="end"></i>
-              <button type="button" class="flyover-head-mark" role="slider" data-handle="at" aria-label="Position along the route" aria-valuemin="0" aria-valuemax="100"></button>
-              <button type="button" class="flyover-handle" role="slider" data-handle="start" aria-label="Start of the section" aria-valuemin="0" aria-valuemax="100" data-tip="Drag to trim the start"></button>
-              <button type="button" class="flyover-handle" role="slider" data-handle="end" aria-label="End of the section" aria-valuemin="0" aria-valuemax="100" data-tip="Drag to trim the end"></button>
+            <!-- The route being followed, then the closing graphic: widths go by time. -->
+            <div class="flyover-lane" id="flyover-lane">
+              <div class="flyover-course">
+                <div class="flyover-track" id="flyover-track">
+                  <svg viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true"><path class="flyover-profile" /></svg>
+                  <i class="flyover-cut" data-cut="start"></i>
+                  <i class="flyover-cut" data-cut="end"></i>
+                  <button type="button" class="flyover-head-mark" role="slider" data-handle="at" aria-label="Position along the route" aria-valuemin="0" aria-valuemax="100"></button>
+                  <button type="button" class="flyover-handle" role="slider" data-handle="start" aria-label="Start of the section" aria-valuemin="0" aria-valuemax="100" data-tip="Drag to trim the start"></button>
+                  <button type="button" class="flyover-handle" role="slider" data-handle="end" aria-label="End of the section" aria-valuemin="0" aria-valuemax="100" data-tip="Drag to trim the end"></button>
+                </div>
+                <svg class="flyover-finish" viewBox="0 0 12 40" aria-hidden="true"><path class="flyover-finish-line" d="M11 0v9" /><path class="flyover-finish-flag" d="M11 0v7L1 3.5z" /></svg>
+              </div>
+              <button type="button" class="flyover-scene" id="flyover-scene" role="slider" aria-label="Ending" aria-valuemin="0" aria-valuemax="100" data-tip="Ending: the route's shape and its numbers">
+                <svg viewBox="0 0 48 28" aria-hidden="true"><path /></svg>
+                <i></i>
+              </button>
             </div>
             <span class="flyover-time" id="flyover-time"></span>
-            <button type="button" class="ui-button ui-button--tertiary icon-button" id="video-show-ending" aria-label="Play the ending" data-tip="Play the ending">
-              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 14V2.5M3.5 3h8.5l-2 3 2 3H3.5" /></svg>
-            </button>
             <button type="button" class="ui-button ui-button--secondary icon-button phone-only" id="flyover-settings" aria-label="Choose or rename the route" aria-controls="video-panel" aria-expanded="false">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="12" r="1.5" /><circle cx="12" cy="4" r="1.5" /><path d="M5.5 12h4a2 2 0 0 0 0-4h-3a2 2 0 0 1 0-4h4" /></svg>
             </button>
