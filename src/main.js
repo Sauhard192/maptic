@@ -970,7 +970,6 @@ function push3DStyle() {
     width: settings.width,
     indexWidth: settings.indexWidth,
   });
-  flyover?.restyle();
 }
 
 function applyContourStyle() {
@@ -1530,7 +1529,6 @@ function setBackground(color) {
   settings3d.background = color;
   syncBgSwatches();
   view3d?.setOptions({ background: color });
-  flyover?.restyle();
 }
 for (const el of bgSwatches) {
   if (el !== bgCustom) el.addEventListener("click", () => setBackground(el.dataset.color));
@@ -2509,13 +2507,26 @@ flyover = createFlyover({
   // The land, once what's drawn is the area that's picked.
   getGrid: () => (ui.result && ui.area && last3DArea === areaKey(ui.area) ? ui.result.grid : null),
   getAreaKey: () => (ui.area ? areaKey(ui.area) : null),
-  // The ending's contours: the area's, in the scene's line colour.
-  getLevels: () => ui.result?.levels ?? [],
-  lineColour: (level) => {
-    if (!settings3d.byHeight) return settings3d.color;
-    const [lo, hi] = heightRange();
-    return heightColor(Math.min(hi, Math.max(lo, level))); // the land around may go past the area's heights
-  },
+  // How the 3D view draws the land, for the wider piece behind the ending.
+  getLook: () => ({
+    interval: effectiveInterval(),
+    indexEvery: settings.indexEvery,
+    smoothing: settings.smoothing,
+    cellMetres: cellSizeMetres(ui.grid),
+    range: heightRange(),
+    options: settings3d,
+    style: {
+      color: settings3d.color,
+      byHeight: settings3d.byHeight,
+      width: settings.width,
+      indexWidth: settings.indexWidth,
+      // The land around may go past the area's own heights.
+      colorFor: (level) => {
+        const [lo, hi] = heightRange();
+        return heightColor(Math.min(hi, Math.max(lo, level)));
+      },
+    },
+  }),
   toGrid: (lon, lat) => {
     const { grid } = ui.result;
     return [lonToX(lon) * grid.scale - grid.px0 - 0.5, latToY(lat) * grid.scale - grid.py0 - 0.5];

@@ -15,6 +15,7 @@ export const FLIGHT_STYLES = {
 const rad = (d) => (d * Math.PI) / 180;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smoothstep = (t) => t * t * (3 - 2 * t);
+const smoother = (t) => t * t * t * (t * (6 * t - 15) + 10); // starts and stops softer still
 
 // Steady speed with a short ease at both ends (0…1 → 0…1).
 const RAMP = 0.06;
@@ -50,13 +51,16 @@ function highest(values, radius) {
  * path: { x, z, s }: points and the distance along them (scene units).
  * ground(x, z): the land's height there, or null off the area.
  * overview: { target: [x, y, z], radius, phi }: the wide shot it opens and closes on.
- * Returns { duration, pose(t), timeAt(p) }: pose gives the camera and marker
- * at t seconds; timeAt gives when the marker is p (0…1) of the way along.
+ * landing: it closes on a view of its own instead, given to pose, and takes
+ * longer over it.
+ * Returns { duration, pose(t, end), timeAt(p) }: pose gives the camera and
+ * marker at t seconds; end is the landing view { target, radius, phi, theta }.
+ * timeAt gives when the marker is p (0…1) of the way along.
  */
-export function planFlight({ path, ground, style = "chase", duration = 30, overview }) {
+export function planFlight({ path, ground, style = "chase", duration = 30, overview, landing = false }) {
   const look = FLIGHT_STYLES[style] ?? FLIGHT_STYLES.chase;
   const intro = Math.min(2.5, duration * 0.12);
-  const outro = Math.min(3, duration * 0.16);
+  const outro = landing ? clamp(duration * 0.24, 2, 4.5) : Math.min(3, duration * 0.16);
   const fly = duration - intro - outro;
   const n = Math.max(3, Math.round(fly * FPS) + 1);
   const at = (seconds) => seconds * FPS;
@@ -142,8 +146,26 @@ export function planFlight({ path, ground, style = "chase", duration = 30, overv
 
   return {
     duration,
-    pose(t) {
+    pose(t, end) {
       const f = clamp((t - intro) / fly, 0, 1) * (n - 1);
+      if (landing && end && t > duration - outro) {
+        // The marker is there. Rise and turn to the last scene's view: the
+        // target moves in step with the distance, so the finish stays in
+        // sight, and the turn goes the short way round.
+        const k = smoother(clamp((t - duration + outro) / outro, 0, 1));
+        const last = n - 1;
+        const radius = distance * (end.radius / distance) ** k;
+        const m = Math.abs(end.radius / distance - 1) > 0.05 ? (radius - distance) / (end.radius - distance) : k;
+        const turn = end.theta - theta[last];
+        return {
+          progress: 1,
+          marker: [mx[last], my[last], mz[last]],
+          target: [mix(tx[last], end.target[0], m), mix(ty[last], end.target[1], m), mix(tz[last], end.target[2], m)],
+          radius,
+          phi: mix(Math.PI / 2 - tilt[last], end.phi, k),
+          theta: theta[last] + Math.atan2(Math.sin(turn), Math.cos(turn)) * k,
+        };
+      }
       // 0 on the wide shot, 1 following the marker.
       const k = smoothstep(clamp(Math.min(t / intro, (duration - t) / outro), 0, 1));
       const [ox, oy, oz] = overview.target;

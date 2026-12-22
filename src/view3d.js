@@ -838,7 +838,9 @@ export function createView3D(container) {
      Following a route: a pale line for the whole route, a full one that
      draws itself up to a marker, and the camera planned by flight.js.
      flightSpec: { id, colour, width, points: [[gx, gy]...], from, to (0…1
-     along it), reverse, style, duration }. */
+     along it), reverse, style, duration, closing }. closing(aspect): where
+     the route sits in the last scene's frame, as [x, y, w, h] shares of it;
+     the flight then ends on that view. */
   let flightSpec = null;
   let flight = null; // the plan: { duration, pose, timeAt }
   let flightObjs = [];
@@ -955,17 +957,88 @@ export function createView3D(container) {
   const flightFov = () => deg(2 * Math.atan(Math.tan(rad(FLIGHT_FOV / 2)) / Math.min(1, camera.aspect)));
   function planFlightPath(path) {
     flightScale = opts.exaggeration;
+    landingView = null;
     flight = planFlight({
       path,
       ground: landAt,
       style: flightSpec.style,
       duration: flightSpec.duration,
+      landing: !!flightSpec.closing,
       overview: {
         target: [0, (maxY * opts.exaggeration) / 2, 0],
         radius: (frameK / Math.tan(rad(FLIGHT_FOV / 2))) * 0.92,
         phi: rad(90 - 40),
       },
     });
+  }
+  // The view the flight ends on: from straight above with north up, or for
+  // ridgelines, which are flat stripes from there, leaning and facing across
+  // them. Moved until the route fills its place in the frame.
+  let landingView = null; // { key, target, radius, phi, theta, points }
+  function landing() {
+    if (!flightSpec?.closing || !flightPath) return null;
+    const ridges = opts.lineStyle === "ridges";
+    const key = [camera.aspect, camera.fov, opts.exaggeration, ridges && opts.ridgeAngle].join();
+    if (landingView?.key === key) return landingView;
+    const turn = ((opts.ridgeAngle % 180) + 180) % 180;
+    const phi = ridges ? rad(90 - 55) : 0.002;
+    const theta = ridges ? rad(turn > 90 ? turn - 180 : turn) : 0;
+    const pts = flightPath.x.map((x, i) => new THREE.Vector3(x, landAt(x, flightPath.z[i]) ?? 0, flightPath.z[i]));
+    const some = pts.filter((_, i) => i % Math.ceil(pts.length / 400) === 0 || i === pts.length - 1);
+    const mid = new THREE.Box3().setFromPoints(some).getCenter(new THREE.Vector3());
+    const cam = new THREE.PerspectiveCamera(camera.fov, camera.aspect, 0.05, 40000);
+    const tan = Math.tan(rad(camera.fov / 2));
+    const [bx, by, bw, bh] = flightSpec.closing(camera.aspect);
+    let radius = SIZE * 3;
+    const p = new THREE.Vector3();
+    const aim = () => {
+      cam.position.setFromSphericalCoords(radius, phi, theta).add(mid);
+      cam.lookAt(mid);
+      cam.updateMatrixWorld();
+    };
+    for (let i = 0; i < 30; i++) {
+      aim();
+      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const q of some) {
+        p.copy(q).project(cam);
+        x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+        y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+      }
+      const fit = THREE.MathUtils.clamp(Math.max((x1 - x0) / (2 * bw), (y1 - y0) / (2 * bh)), 0.4, 2.5);
+      const dx = ((x0 + x1) / 2 - (2 * bx + bw - 1)) * radius * tan * camera.aspect;
+      const dy = (((y0 + y1) / 2 - (1 - 2 * by - bh)) * radius * tan) / Math.cos(phi);
+      mid.x += Math.cos(theta) * dx - Math.sin(theta) * dy;
+      mid.z += -Math.sin(theta) * dx - Math.cos(theta) * dy;
+      radius = Math.max(4, radius * fit);
+    }
+    aim();
+    landingView = {
+      key, radius, phi, theta, cam,
+      target: mid.toArray(),
+      points: pts.map((q) => { p.copy(q).project(cam); return [(p.x + 1) / 2, (1 - p.y) / 2]; }),
+    };
+    return landingView;
+  }
+  /** The last scene's view in the area's grid cells and metres: { fov, eye, at,
+      box: the land in the frame [x0, y0, x1, y1], points: the flown route in
+      the frame (0…1) }. */
+  function closing() {
+    const end = flight && landing();
+    if (!end) return null;
+    const { s, W, H, Y } = toScene;
+    const perMetre = (Y(1) - Y(0)) * opts.exaggeration;
+    const cell = (q) => [q.x / s + W / 2, q.z / s + H / 2, q.y / perMetre + data.grid.min];
+    const eye = end.cam.position;
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    const top = maxY * opts.exaggeration;
+    for (const x of [-1, 1]) for (const y of [-1, 1]) for (const level of [top, -top / 2]) {
+      const ray = new THREE.Vector3(x, y, 0.5).unproject(end.cam).sub(eye).normalize();
+      const far = ray.y < 0 ? Math.min(end.radius * 4, Math.max(0, (level - eye.y) / ray.y)) : end.radius * 4;
+      const [gx, gy] = cell(ray.multiplyScalar(far).add(eye));
+      box[0] = Math.min(box[0], gx); box[2] = Math.max(box[2], gx);
+      box[1] = Math.min(box[1], gy); box[3] = Math.max(box[3], gy);
+    }
+    return { fov: end.cam.fov, eye: cell(eye), at: cell(new THREE.Vector3().fromArray(end.target)), box, points: end.points };
   }
   function colourFlight() {
     if (!flightObjs.length) return;
@@ -978,7 +1051,7 @@ export function createView3D(container) {
   function flyAt(t) {
     if (!flight) return null;
     flightTime = THREE.MathUtils.clamp(t, 0, flight.duration);
-    const p = flight.pose(flightTime);
+    const p = flight.pose(flightTime, landing());
     cancelAnimationFrame(flyFrame);
     cancelAnimationFrame(turnFrame);
     gliding = false;
@@ -1332,6 +1405,7 @@ export function createView3D(container) {
   const offset = new THREE.Vector3();
   let frameK = SIZE * 2 * Math.tan(rad(15)); // distance × tan(fov/2) when framed
   const cameraListeners = new Set();
+  const lookListeners = new Set();
   let roll = 0; // degrees the view is turned about its own axis
   // OrbitControls re-aims the camera on every update; turn it about its axis after.
   function updateControls() {
@@ -2388,6 +2462,7 @@ export function createView3D(container) {
     setStyle(next) {
       style = { ...style, ...next };
       applyStyle();
+      for (const fn of lookListeners) fn();
     },
     setOptions(next) {
       const reshape = SHAPE_OPTS.some((k) => k in next && next[k] !== opts[k]);
@@ -2398,6 +2473,7 @@ export function createView3D(container) {
         dirty = true;
         if (visible) build();
       }
+      for (const fn of lookListeners) fn();
     },
     resetView,
     /** Glides to a point on the land ({ id, gx, gy } in grid cells), like a double tap on a pin. */
@@ -2446,6 +2522,35 @@ export function createView3D(container) {
     flightTimeAt: (p) => flight?.timeAt(p) ?? 0,
     /** Ink and halo colours that read on the scene's background. */
     getInk: () => peakInk(),
+    /** The view a flight with a closing frame ends on (see closing). */
+    getClosing: closing,
+    /** Calls fn when the look changes (setStyle, setOptions). */
+    onLook(fn) { lookListeners.add(fn); return () => lookListeners.delete(fn); },
+    /** Builds what's changed now, for a view that isn't shown. */
+    build() { if (dirty) build(); },
+    /** One picture of the view's own size at k px per CSS px, from eye to at
+        (both [gx, gy, metres]), as a new canvas. The view needn't be shown. */
+    still({ fov, eye, at }, k) {
+      if (dirty) build();
+      const ratio = renderer.getPixelRatio();
+      renderer.setPixelRatio(k);
+      camera.fov = fov;
+      resize();
+      const { s, W, H, Y } = toScene;
+      const point = ([gx, gy, e]) => [(gx - W / 2) * s, Y(e) * opts.exaggeration, (gy - H / 2) * s];
+      camera.position.fromArray(point(eye));
+      controls.target.fromArray(point(at));
+      camera.lookAt(controls.target);
+      camera.updateMatrixWorld();
+      applyRidgeWidth();
+      renderView();
+      const out = document.createElement("canvas");
+      out.width = renderer.domElement.width;
+      out.height = renderer.domElement.height;
+      out.getContext("2d").drawImage(renderer.domElement, 0, 0);
+      renderer.setPixelRatio(ratio);
+      return out;
+    },
     /**
      * Draws the flight frame by frame at the export frame's shape, `short` px on
      * its shorter side. start(canvas) is called once, then frame(i, count) after
