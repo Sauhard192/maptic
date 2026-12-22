@@ -181,7 +181,71 @@
       </nav>
 
       <main class="stage">
+        <!-- The map and its tools. Wide screens: a pane beside the scene (this
+             wrapper adds no box). Phones: a bottom sheet over everything. -->
+        <div class="area-scrim phone-only" id="area-scrim"></div>
+        <div class="area-sheet" id="area-sheet">
+        <div class="area-head phone-only" id="area-head">
+          <span class="area-grip" aria-hidden="true"></span>
+          <span class="area-title">Area</span>
+        </div>
         <div id="map"></div>
+        <div class="area-tip" id="area-tip" role="status" hidden>Contours from this area</div>
+        <div class="stage-tools">
+          <button class="ui-button ui-button--secondary tool-button" id="draw-btn" aria-pressed="false" aria-label="Draw an area" data-tip="Drag a rectangle on the map">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="2 1.5" /></svg>
+            <span class="tool-label">Draw an area</span>
+          </button>
+          <button class="ui-button ui-button--secondary tool-button" id="view-btn" aria-label="Use current view" data-tip="Contours for what's on screen">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-2h2M11.5 3.5h2v2M13.5 10.5v2h-2M4.5 12.5h-2v-2" /></svg>
+            <span class="tool-label">Use current view</span>
+          </button>
+          <button class="ui-button ui-button--secondary icon-button" id="pin-btn" aria-pressed="false" aria-label="Add a pin" data-tip="Add a pin: click the map">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.6 4.5-8a4.5 4.5 0 0 0-9 0c0 3.4 4.5 8 4.5 8Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
+          </button>
+          <div class="menu-wrap layers-wrap">
+            <button class="ui-button ui-button--secondary icon-button" id="layers-btn" aria-label="Map layers" aria-haspopup="dialog" aria-expanded="false" data-tip="Map layers">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m8 2.5 6 3-6 3-6-3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3" /></svg>
+            </button>
+            <div class="menu layers-menu stack" id="layers-menu" role="dialog" aria-label="Map layers" hidden>
+              <label class="switch-label">
+                <span class="field-label"><span>Contours on the map</span><button type="button" class="info" aria-label="About contours on the map" data-tip="The flat contours over roads and names, to look around. It's also what Flat map exports."></button></span>
+                <input type="checkbox" data-setting="mapContours" checked />
+              </label>
+              <div class="layers-slot stack" id="layers-slot">
+          <div class="field">
+          <div class="field-label"><span id="basemap-label">Background map</span></div>
+          <div class="basemap-cards" role="group" aria-labelledby="basemap-label" data-setting="basemap">
+            <button class="basemap-card" data-value="map" aria-pressed="false">
+              <img class="basemap-thumb" alt="" draggable="false" />
+              <span>Map</span>
+            </button>
+            <button class="basemap-card" data-value="muted" aria-pressed="true">
+              <img class="basemap-thumb basemap-thumb--muted" alt="" draggable="false" />
+              <span>Muted</span>
+            </button>
+          </div>
+          </div>
+          <label class="switch-label">
+            <span class="field-label">
+              <span>Terrain shading</span>
+            </span>
+            <input type="checkbox" data-setting="hillshade" />
+          </label>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="ui-button ui-button--secondary icon-button" id="fold-map" aria-label="Hide the map" data-tip="Hide the map: more room for the scene">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4" /></svg>
+          </button>
+          <button class="ui-button ui-button--secondary icon-button" id="clear-area" aria-label="Start over" data-tip="Start over: clear the area and its contours" hidden>
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6.5 4.5V3a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v1.5M4 4.5l.6 8.6a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.6M6.75 7v4.5M9.25 7v4.5" /></svg>
+          </button>
+        </div>
+        <div class="area-done phone-only" id="area-done">
+          <button type="button" class="ui-button ui-button--primary" id="area-done-btn">Done</button>
+        </div>
+        </div>
         <button type="button" class="map-strip" id="map-strip" aria-label="Show the map" data-tip="Show the map">
           <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>
           <span>Map</span>
@@ -320,62 +384,7 @@
           </div>
           <button type="button" class="link-button empty-saved" id="empty3d-saved" aria-controls="saved-panel" hidden>Open a saved composition</button>
         </div>
-        <div class="area-tip" id="area-tip" role="status" hidden>Contours from this area</div>
         <div class="split-handle" id="split-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the map and the scene" data-tip="Drag to resize" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
-        <div class="stage-tools">
-          <button class="ui-button ui-button--secondary tool-button" id="draw-btn" aria-pressed="false" aria-label="Draw an area" data-tip="Drag a rectangle on the map">
-            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="2 1.5" /></svg>
-            <span class="tool-label">Draw an area</span>
-          </button>
-          <button class="ui-button ui-button--secondary tool-button" id="view-btn" aria-label="Use current view" data-tip="Contours for what's on screen">
-            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-2h2M11.5 3.5h2v2M13.5 10.5v2h-2M4.5 12.5h-2v-2" /></svg>
-            <span class="tool-label">Use current view</span>
-          </button>
-          <button class="ui-button ui-button--secondary icon-button" id="pin-btn" aria-pressed="false" aria-label="Add a pin" data-tip="Add a pin: click the map">
-            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.6 4.5-8a4.5 4.5 0 0 0-9 0c0 3.4 4.5 8 4.5 8Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
-          </button>
-          <div class="menu-wrap layers-wrap">
-            <button class="ui-button ui-button--secondary icon-button" id="layers-btn" aria-label="Map layers" aria-haspopup="dialog" aria-expanded="false" data-tip="Map layers">
-              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m8 2.5 6 3-6 3-6-3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3" /></svg>
-            </button>
-            <div class="menu layers-menu stack" id="layers-menu" role="dialog" aria-label="Map layers" hidden>
-              <label class="switch-label">
-                <span class="field-label"><span>Contours on the map</span><button type="button" class="info" aria-label="About contours on the map" data-tip="The flat contours over roads and names, to look around. It's also what Flat map exports."></button></span>
-                <input type="checkbox" data-setting="mapContours" checked />
-              </label>
-              <div class="layers-slot stack" id="layers-slot">
-          <div class="field">
-          <div class="field-label"><span id="basemap-label">Background map</span></div>
-          <div class="basemap-cards" role="group" aria-labelledby="basemap-label" data-setting="basemap">
-            <button class="basemap-card" data-value="map" aria-pressed="false">
-              <img class="basemap-thumb" alt="" draggable="false" />
-              <span>Map</span>
-            </button>
-            <button class="basemap-card" data-value="muted" aria-pressed="true">
-              <img class="basemap-thumb basemap-thumb--muted" alt="" draggable="false" />
-              <span>Muted</span>
-            </button>
-          </div>
-          </div>
-          <label class="switch-label">
-            <span class="field-label">
-              <span>Terrain shading</span>
-            </span>
-            <input type="checkbox" data-setting="hillshade" />
-          </label>
-              </div>
-            </div>
-          </div>
-          <button type="button" class="ui-button ui-button--secondary icon-button" id="fold-map" aria-label="Hide the map" data-tip="Hide the map: more room for the scene">
-            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4" /></svg>
-          </button>
-          <button class="ui-button ui-button--secondary icon-button" id="clear-area" aria-label="Start over" data-tip="Start over: clear the area and its contours" hidden>
-            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6.5 4.5V3a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v1.5M4 4.5l.6 8.6a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.6M6.75 7v4.5M9.25 7v4.5" /></svg>
-          </button>
-        </div>
-        <div class="area-done phone-only" id="area-done">
-          <button type="button" class="ui-button ui-button--primary" id="area-done-btn">Done</button>
-        </div>
         <div class="status" id="status" data-state="idle" role="status" aria-live="polite" hidden><i></i><span></span></div>
         <div class="loader" id="loader" role="status" aria-live="polite" hidden>
           <span class="spinner" aria-hidden="true"></span>

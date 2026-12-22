@@ -897,6 +897,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
   overflow: visible;
 }
 .stage { --split: 50%; }
+.area-sheet { display: contents; } /* a sheet on phones only */
 .app[data-view="3d"] :is(#map, .scene3d, .stage-empty) {
   border-radius: var(--radius-canvas);
   overflow: hidden;
@@ -1708,7 +1709,6 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   :is(.rail-tab, .nav-tab) { flex: 1; min-height: 52px; gap: 2px; padding: var(--space-1); }
 
   /* One view at a time: the 3D tab is all 3D. */
-  .app:not([data-area-mode="on"]) :is(#map, .area-tip, .stage-tools) { display: none !important; }
   .split-handle, #fold-map, .map-strip, .scene-area-btn { display: none !important; }
   .app[data-view="3d"] :is(.scene3d, .stage-empty) { inset: 0; }
   /* An open bottom sheet: the scene fits the space above it (main.js sets
@@ -1717,15 +1717,33 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   /* Scene buttons: a row at the bottom right, in thumb reach; they ride up
      with an open sheet. The frame preview takes the top right. */
   .scene3d-tools { top: auto; bottom: var(--space-3); flex-direction: row; align-items: flex-end; }
-  /* Area mode: the map takes the screen to pick the area; Done goes back. */
-  .app[data-area-mode="on"] #map { inset: 0; }
-  .app[data-area-mode="on"] :is(.scene3d, .stage-empty) { display: none !important; }
-  .area-done { display: none !important; }
-  .app[data-area-mode="on"] .area-done {
-    display: flex !important; position: absolute; left: 50%; bottom: var(--space-4); transform: translateX(-50%); z-index: var(--z-index-raised);
+  /* Area: the map as a bottom sheet, over the bottom bar too. It stops short
+     of the top bar, so search still works and the scene shows behind. */
+  .area-sheet {
+    display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 11;
+    top: calc(max(var(--space-2), env(safe-area-inset-top)) + 52px + var(--space-8));
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    background: var(--surface-panel);
+    box-shadow: 0 -10px 30px rgb(16 19 24 / 0.14);
+    transform: translateY(var(--drag, 0px));
+    animation: sheet-up 0.26s var(--ease-enter);
   }
-  .area-done .ui-button { min-width: 140px; box-shadow: var(--shadow-popover); }
-  .app[data-area-mode="on"] :is(.status, .loader) { bottom: calc(var(--space-4) + 60px); }
+  .area-scrim { position: fixed; inset: 0; z-index: 11; background: rgb(16 19 24 / 0.32); animation: scrim-in 0.26s var(--ease-enter); }
+  .app:is([data-area-mode="off"], :not([data-area-mode])) :is(.area-sheet, .area-scrim) { display: none !important; }
+  .app[data-area-mode="closing"] .area-sheet { animation: sheet-down 0.2s var(--ease-standard) forwards; }
+  .app[data-area-mode="closing"] .area-scrim { opacity: 0; transition: opacity 0.2s; animation: none; }
+  .area-head { flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); height: 48px; cursor: grab; touch-action: none; user-select: none; }
+  .area-grip { width: 40px; height: 4px; border-radius: var(--radius-pill); background: var(--neutral-400); }
+  .area-title { font-size: var(--text-label-size); font-weight: var(--font-weight-medium); }
+  .app[data-view="3d"] #map { inset: 48px 0 0; border-radius: 0; box-shadow: none; }
+  .area-sheet .stage-tools { top: calc(48px + var(--space-2)); }
+  .area-done { position: absolute; left: 50%; bottom: max(var(--space-4), env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: var(--z-index-raised); }
+  .area-done .ui-button { min-width: 140px; min-height: 44px; box-shadow: var(--shadow-popover); }
+  /* While it's open: search and notes stay above it. */
+  .app[data-area-mode="on"] .topbar { z-index: 12; }
+  .app[data-area-mode="on"] :is(.status, .loader) { position: fixed; z-index: 12; bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + 60px); }
+  .app[data-area-mode="on"] { --nav-h: 0px !important; } /* the pin editor sits at the very bottom */
+  body:has(.app[data-area-mode="on"]) :is(.tip, .pin-editor, .hover-tooltip) { z-index: 13; }
   /* The bottom bar picks the sheet's tab. */
   .panel-tabs { display: none; }
   .app[data-view="3d"] :is(.status, .loader, .stage-hint) { left: 50%; }
@@ -1739,7 +1757,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   }
 
   /* Map tools: one row of icons; Export moves to the bottom bar; pinch zooms. */
-  .stage-tools { top: var(--space-2); left: var(--space-2); flex-wrap: nowrap; }
+  .stage-tools { left: var(--space-2); flex-wrap: nowrap; }
   #export-btn { display: none; }
   /* Pinch zooms; the compass stays, to turn the map back to north. */
   .maplibregl-ctrl-top-right .maplibregl-ctrl-zoom-in, .maplibregl-ctrl-top-right .maplibregl-ctrl-zoom-out { display: none; }
@@ -1928,7 +1946,8 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .pin-editor.is-docked .pin-editor-body { gap: var(--space-3); font-size: 13px; }
 .pin-editor.is-docked .pin-label { min-height: 44px; font-size: 16px; }
 @keyframes sheet-up { from { transform: translateY(100%); } }
-@media (prefers-reduced-motion: reduce) { .pin-editor.is-docked { animation: none; } }
+@keyframes sheet-down { to { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .pin-editor.is-docked, .area-sheet, .area-scrim { animation: none !important; } }
 
 .stage-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 
@@ -2176,7 +2195,6 @@ body.is-dropping::after {
 @media (max-width: 760px) {
   .rail-divider { flex: none; align-self: center; width: 1px; height: 28px; background: var(--border-subtle); }
   .app[data-video="on"] #nav-export { display: none !important; } /* the player has its own */
-  .app[data-area-mode="on"] .flyover { display: none; }
 }
 
 /* Route names */

@@ -1311,9 +1311,16 @@ function foldedByDefault() {
   return saved == null ? matchMedia("(max-width: 1024px)").matches : saved === "1";
 }
 setMapFolded(foldedByDefault(), false);
+let areaClosing = 0;
 function setAreaMode(on) {
   if (on) flyover?.pause();
-  app.dataset.areaMode = on ? "on" : "off";
+  clearTimeout(areaClosing);
+  // On phones the sheet slides away before it's gone.
+  const slide = !on && phoneMQ.matches && ["on", "closing"].includes(app.dataset.areaMode);
+  app.dataset.areaMode = on ? "on" : slide ? "closing" : "off";
+  const settle = () => { if (!on) app.dataset.areaMode = "off"; $("#area-sheet").style.removeProperty("--drag"); };
+  if (slide) areaClosing = setTimeout(settle, 200);
+  else settle();
   $("#nav-area")?.setAttribute("aria-pressed", String(on));
   closeMenus();
   if (!on) setTool("pan");
@@ -1331,6 +1338,23 @@ $("#fold-map").addEventListener("click", () => setMapFolded(true));
 $("#map-strip").addEventListener("click", () => setMapFolded(false));
 $("#scene-area-btn").addEventListener("click", openMap);
 $("#area-done-btn").addEventListener("click", () => setAreaMode(false));
+$("#area-scrim").addEventListener("click", () => setAreaMode(false));
+// Drag the sheet's head down to close it.
+{
+  const head = $("#area-head");
+  const sheet = $("#area-sheet");
+  let from = null;
+  head.addEventListener("pointerdown", (e) => { from = e.clientY; head.setPointerCapture(e.pointerId); });
+  head.addEventListener("pointermove", (e) => { if (from != null) sheet.style.setProperty("--drag", `${Math.max(0, e.clientY - from)}px`); });
+  head.addEventListener("pointerup", (e) => {
+    if (from == null) return;
+    const far = e.clientY - from > 80;
+    from = null;
+    if (far) setAreaMode(false);
+    else sheet.style.removeProperty("--drag");
+  });
+  head.addEventListener("pointercancel", () => { from = null; sheet.style.removeProperty("--drag"); });
+}
 phoneMQ.addEventListener("change", () => { if (!phoneMQ.matches) setAreaMode(false); requestAnimationFrame(() => map.resize()); });
 
 
