@@ -30,7 +30,7 @@ function distance([lon0, lat0], [lon1, lat1]) {
 /**
  * app: the page's root. getRoutes(), getRoute(id), show(route), rename(route, name), addRoute(),
  * getShape() → "view" or "w:h", clear() puts away menus and sheets,
- * openSettings() opens the settings sheet on phones,
+ * openSettings() opens the Video sheet on phones, phone: the phone media query,
  * getLook() how the 3D view draws the land (see route-land.js),
  * foldMap(on) folds the map away, or puts it back; onFollow() when the followed route changes, getView() → the 3D view or null,
  * getGrid() → the loaded elevation or null, toGrid(lon, lat) → [gx, gy],
@@ -523,7 +523,12 @@ export function createFlyover(host) {
   $("#mode-poster").addEventListener("click", close);
   $("#mode-flyover").addEventListener("click", () => { if (!shown) show(); });
   $("#video-add-route").addEventListener("click", () => host.addRoute());
-  $("#flyover-settings").addEventListener("click", () => host.openSettings());
+  // Phones: the video settings live in the Video sheet, all in view; wider
+  // screens have them under the timeline.
+  const options = $("#flyover-options");
+  const placeOptions = () => (host.phone.matches ? $("#video-options").append(options) : $(".flyover-controls").prepend(options));
+  host.phone.addEventListener("change", placeOptions);
+  placeOptions();
 
   // A setting changed: plan again if it moves the camera, and show the result.
   function apply(next) {

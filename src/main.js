@@ -918,8 +918,7 @@ function rebuild() {
   setStatus(levels.length ? "Contours ready" : "Area is flat at this spacing", "ready");
   // Once there's something to keep: where exporting lives.
   if (levels.length) setTimeout(() => {
-    const target = [$("#nav-export"), $("#export-btn")].find((e) => e.offsetWidth);
-    if (target && ui.area) tips.show("export", "Export it as SVG or PNG when it looks right", target);
+    if (ui.area && !(phoneMQ.matches && flyover?.shown)) tips.show("export", "Export it as SVG or PNG when it looks right", $("#export-btn"));
   }, 2500);
 }
 
@@ -1954,7 +1953,7 @@ exportMenu.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("pointerdown", (e) => {
-  if (!e.target.closest?.(".menu-wrap, #nav-export")) closeMenus();
+  if (!e.target.closest?.(".menu-wrap")) closeMenus();
   if (!e.target.closest?.(".search")) searchResults.hidden = true;
 });
 
@@ -2521,10 +2520,10 @@ flyover = createFlyover({
     setFramePanel(false);
     if (ui.tool === "pin") setTool("pan");
   },
+  phone: phoneMQ,
   openSettings: () => {
     if (!phoneMQ.matches) return;
-    if (app.dataset.sheet === "closed") $("#nav-places").click();
-    else $("#sheet-close").click();
+    if (app.dataset.sheet === "closed" || app.dataset.sheetFor !== "video") $("#nav-video").click();
   },
   getView: () => view3d,
   hasArea: () => !!(ui.area ?? pendingArea),
@@ -3424,19 +3423,21 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const navPlaces = $("#nav-places");
   const navStyle = $("#nav-style");
   const navArea = $("#nav-area");
-  const navExport = $("#nav-export");
+  const navVideo = $("#nav-video");
   const exportBtn = $("#export-btn");
   const panel = $("#settings-panel");
   const chips = $("#sheet-chips");
   const STATES = ["closed", "half", "full"];
   app.dataset.sheet = "closed";
 
-  // One sheet, two homes: Places (peaks, pins, routes) and Style (the scene's look).
+  // One sheet, three homes: Places (peaks, pins, routes), Style (the scene's
+  // look) and, in Flyover, Video (its settings and route).
   function setSheet(state, group = app.dataset.sheetFor || "style") {
     app.dataset.sheet = state;
     setPanelTab(group, { save: false });
     navPlaces.setAttribute("aria-pressed", String(state !== "closed" && group === "places"));
     navStyle.setAttribute("aria-pressed", String(state !== "closed" && group === "style"));
+    navVideo.setAttribute("aria-pressed", String(state !== "closed" && group === "video"));
     if (state !== "closed") {
       closeMenus();
       setCameraPanel(false);
@@ -3449,6 +3450,9 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const toggleSheet = (group) => setSheet(app.dataset.sheet !== "closed" && app.dataset.sheetFor === group ? "closed" : "half", group);
   navPlaces.addEventListener("click", () => toggleSheet("places"));
   navStyle.addEventListener("click", () => toggleSheet("style"));
+  navVideo.addEventListener("click", () => toggleSheet("video"));
+  // Poster has no Video sheet.
+  $("#mode-poster").addEventListener("click", () => { if (app.dataset.sheetFor === "video") setSheet("closed", "style"); });
   navArea.addEventListener("click", () => {
     setSheet("closed");
     setAreaMode(app.dataset.areaMode !== "on");
@@ -3475,6 +3479,10 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   function buildChips() {
     const sections = [...panel.querySelectorAll(".property-section")].filter((s) => getComputedStyle(s).display !== "none");
     chips.replaceChildren();
+    if (app.dataset.sheetFor === "video") {
+      chips.append(Object.assign(document.createElement("span"), { className: "sheet-title", textContent: "Video" }));
+      return;
+    }
     for (const sec of sections) {
       const toggle = sec.querySelector(".section-toggle");
       const b = document.createElement("button");
@@ -3489,19 +3497,17 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
     }
   }
 
-  // Export from the bottom bar opens the same menu, as a sheet.
-  navExport.addEventListener("click", () => {
-    if (exportBtn.disabled) {
-      setStatus("Pick an area first, then export it", "error");
-      return;
-    }
+  // Export, in the top bar: a picture in Poster, the video in Flyover. First
+  // in line (capture), so the picture's menu doesn't open for a video.
+  exportBtn.addEventListener("click", (e) => {
+    if (!phone.matches) return;
     setSheet("closed");
     setAreaMode(false);
-    exportBtn.click();
-  });
-  const syncExport = () => { navExport.classList.toggle("is-unavailable", exportBtn.disabled); };
-  new MutationObserver(syncExport).observe(exportBtn, { attributes: true, attributeFilter: ["disabled"] });
-  syncExport();
+    if (!flyover?.shown) return;
+    e.stopImmediatePropagation();
+    if (flyover.active) $("#flyover-export").click();
+    else setStatus("Add a route first, then export its video", "error");
+  }, { capture: true });
 
   // Popovers in the 3D corner close the sheet (they open above the bar too).
   for (const id of ["#camera-btn", "#frame-btn", "#pin-add", "#saved-btn"]) $(id).addEventListener("click", () => { if (phone.matches) setSheet("closed"); });
@@ -3509,7 +3515,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
 
   // The bar's height, for sheets that sit above it.
   new ResizeObserver(() => app.style.setProperty("--nav-h", `${$(".rail").offsetHeight}px`)).observe($(".rail"));
-  phone.addEventListener("change", () => { if (!phone.matches) setSheet("closed"); });
+  phone.addEventListener("change", () => { if (!phone.matches) setSheet("closed", app.dataset.sheetFor === "video" ? "style" : undefined); });
 }
 
 // Touch screens: the camera hint in touch words.

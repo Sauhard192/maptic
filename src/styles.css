@@ -897,6 +897,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
   overflow: visible;
 }
 .stage { --split: 50%; }
+.mode-switch { display: contents; } /* a switch above the scene on phones */
 .area-sheet { display: contents; } /* a sheet on phones only */
 .app[data-view="3d"] :is(#map, .scene3d, .stage-empty) {
   border-radius: var(--radius-canvas);
@@ -1687,16 +1688,16 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
     padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-2), env(safe-area-inset-right)) 0 max(var(--space-2), env(safe-area-inset-left));
     gap: var(--space-2);
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 52px minmax(0, 1fr) auto;
+    grid-template-rows: 52px 44px minmax(0, 1fr) auto; /* top bar, mode switch, scene, bottom bar */
   }
-  .stage { grid-row: 2; }
+  .stage { grid-row: 3; }
   /* Top bar: the mark only, so search gets the width. */
   .logo { font-size: 0; gap: 0; }
   .logo-mark { width: 28px; height: 28px; }
 
   /* Bottom bar */
   .rail {
-    grid-row: 3;
+    grid-row: 4;
     flex-direction: row;
     gap: var(--space-1);
     margin: 0 calc(-1 * max(var(--space-2), env(safe-area-inset-left)));
@@ -1707,6 +1708,19 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
     z-index: 9;
   }
   :is(.rail-tab, .nav-tab) { flex: 1; min-height: 52px; gap: 2px; padding: var(--space-1); }
+  .app:not([data-video="on"]) #nav-video { display: none !important; }
+  /* Poster / Flyover: a switch in its own row above the scene, apart from the
+     tools in the bar. */
+  .mode-switch {
+    display: flex; gap: 2px; position: fixed; height: 44px; padding: 3px;
+    top: calc(max(var(--space-2), env(safe-area-inset-top)) + 52px + var(--space-2));
+    left: max(var(--space-2), env(safe-area-inset-left)); right: max(var(--space-2), env(safe-area-inset-right));
+    border-radius: var(--radius-card); background: var(--surface-panel);
+  }
+  .mode-switch .nav-tab { flex-direction: row; min-height: 0; gap: var(--space-2); font-size: var(--text-label-size); }
+  /* What drops from the top bar opens over the switch. */
+  .app:has(:is(#search-results, #more-menu, #help-panel):not([hidden])) .topbar { z-index: 10; }
+  .app[data-sheet="full"] .mode-switch { visibility: hidden; } /* the sheet reaches over it */
 
   /* One view at a time: the 3D tab is all 3D. */
   .split-handle, #fold-map, .map-strip, .scene-area-btn { display: none !important; }
@@ -1732,16 +1746,31 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   .app:is([data-area-mode="off"], :not([data-area-mode])) :is(.area-sheet, .area-scrim) { display: none !important; }
   .app[data-area-mode="closing"] .area-sheet { animation: sheet-down 0.2s var(--ease-standard) forwards; }
   .app[data-area-mode="closing"] .area-scrim { opacity: 0; transition: opacity 0.2s; animation: none; }
-  .area-head { flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); height: 48px; cursor: grab; touch-action: none; user-select: none; }
+  .area-head { flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); height: 52px; cursor: grab; touch-action: none; user-select: none; }
   .area-grip { width: 40px; height: 4px; border-radius: var(--radius-pill); background: var(--neutral-400); }
   .area-title { font-size: var(--text-label-size); font-weight: var(--font-weight-medium); }
-  .app[data-view="3d"] #map { inset: 48px 0 0; border-radius: 0; box-shadow: none; }
-  .area-sheet .stage-tools { top: calc(48px + var(--space-2)); }
-  .area-done { position: absolute; left: 50%; bottom: max(var(--space-4), env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: var(--z-index-raised); }
-  .area-done .ui-button { min-width: 140px; min-height: 44px; box-shadow: var(--shadow-popover); }
+  /* The map between the head (Start over, Done) and a bar with the two ways
+     to pick an area; pin and layers float just above it, by the thumb. */
+  .area-sheet { --area-bar: calc(48px + var(--space-3) + max(var(--space-3), env(safe-area-inset-bottom))); }
+  .app[data-view="3d"] #map { inset: 52px 0 var(--area-bar); border-radius: 0; box-shadow: none; }
+  .area-sheet .stage-tools { display: contents; }
+  .area-sheet :is(#draw-btn, #view-btn, #pin-btn, .layers-wrap, #clear-area, .area-done) { position: absolute; z-index: var(--z-index-raised); }
+  .area-sheet :is(#draw-btn, #view-btn) {
+    bottom: max(var(--space-3), env(safe-area-inset-bottom)); width: calc(50% - var(--space-4) - var(--space-1)); height: 48px; padding: 0 var(--space-2);
+    background: var(--surface-control); box-shadow: none; white-space: nowrap;
+  }
+  .area-sheet :is(#draw-btn, #view-btn) .tool-label { display: inline; }
+  .area-sheet #draw-btn { left: var(--space-4); }
+  .area-sheet #view-btn { right: var(--space-4); }
+  .area-sheet #pin-btn { right: var(--space-3); bottom: calc(var(--area-bar) + 48px); }
+  .area-sheet .layers-wrap { right: var(--space-3); bottom: calc(var(--area-bar) + 48px + 44px + var(--space-2)); }
+  .area-sheet .layers-menu { top: auto; bottom: 0; left: auto; right: calc(100% + var(--space-2)); }
+  .area-sheet #clear-area { top: 6px; left: var(--space-2); width: auto; height: 40px; min-height: 0; gap: var(--space-1); padding: 0 var(--space-2); background: none; box-shadow: none; color: var(--text-secondary); }
+  .area-done { top: 6px; right: var(--space-2); }
+  .area-done .ui-button { height: 40px; min-height: 0; padding: 0 var(--space-4); }
   /* While it's open: search and notes stay above it. */
   .app[data-area-mode="on"] .topbar { z-index: 12; }
-  .app[data-area-mode="on"] :is(.status, .loader) { position: fixed; z-index: 12; bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + 60px); }
+  .app[data-area-mode="on"] :is(.status, .loader) { position: fixed; z-index: 12; bottom: calc(48px + var(--space-3) * 2 + max(var(--space-3), env(safe-area-inset-bottom))); max-width: calc(100% - 144px); }
   .app[data-area-mode="on"] { --nav-h: 0px !important; } /* the pin editor sits at the very bottom */
   body:has(.app[data-area-mode="on"]) :is(.tip, .pin-editor, .hover-tooltip) { z-index: 13; }
   /* The bottom bar picks the sheet's tab. */
@@ -1757,8 +1786,11 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   }
 
   /* Map tools: one row of icons; Export moves to the bottom bar; pinch zooms. */
-  .stage-tools { left: var(--space-2); flex-wrap: nowrap; }
-  #export-btn { display: none; }
+  /* Export: always here, for the picture and the video alike. */
+  .header-actions .export-wrap { order: 3; }
+  .header-actions .more-wrap { order: 6; }
+  #export-btn { width: 40px; min-width: 0; height: 40px; min-height: 0; padding: 0; justify-content: center; }
+  #export-btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* Pinch zooms; the compass stays, to turn the map back to north. */
   .maplibregl-ctrl-top-right .maplibregl-ctrl-zoom-in, .maplibregl-ctrl-top-right .maplibregl-ctrl-zoom-out { display: none; }
   .maplibregl-ctrl-top-right .maplibregl-ctrl-compass { border-top: 0; width: 40px; height: 40px; }
@@ -2193,8 +2225,6 @@ body.is-dropping::after {
 .app[data-video="on"] .route-row.is-followed { padding: var(--space-2); margin-inline: calc(-1 * var(--space-2)); border-radius: var(--radius-control); background: var(--surface-nav-selected); }
 .app[data-video="on"] .route-row.is-followed :is(.route-fly, .route-visible) { display: none; }
 @media (max-width: 760px) {
-  .rail-divider { flex: none; align-self: center; width: 1px; height: 28px; background: var(--border-subtle); }
-  .app[data-video="on"] #nav-export { display: none !important; } /* the player has its own */
 }
 
 /* Route names */
@@ -2202,7 +2232,7 @@ body.is-dropping::after {
 .route-name:hover:not(:focus) { border-color: var(--border-hover); }
 
 /* The video's settings, under the timeline. They wrap when the scene is
-   narrow; on phones they scroll sideways, with Export kept in view. */
+   narrow; on phones they're in the Video sheet. */
 .flyover-controls { display: flex; align-items: center; gap: var(--space-3); padding-bottom: var(--space-1); }
 .flyover-options { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .flyover-options > *, .flyover-toggles { flex: none; }
@@ -2223,10 +2253,6 @@ body.is-dropping::after {
 .flyover-options [hidden], .flyover-scene[hidden] { display: none; }
 #flyover-export { flex: none; }
 @media (pointer: coarse) { .flyover-toggle span { min-height: 44px; } }
-@media (max-width: 760px) {
-  .flyover-options { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .flyover-options::-webkit-scrollbar { display: none; }
-}
 
 /* While following a route the scene is the video's frame: flyover.js sizes
    it inside .video-area, the room above the bar. */
@@ -2273,4 +2299,26 @@ body.is-dropping::after {
   .flyover-controls { flex-wrap: wrap; gap: var(--space-2); }
   .flyover-options { display: contents; }
   #flyover-export { margin-left: auto; }
+}
+
+/* Phones: Flyover's timeline and Video sheet. */
+@media (max-width: 760px) {
+  /* The timeline alone under the scene; its settings are in the Video sheet
+     and Export in the top bar. */
+  .flyover-controls { display: none; }
+  .app[data-sheet="half"][data-sheet-for="video"] .panel.properties { height: 45dvh; } /* room to see the scene */
+  .video-panel::after { display: none; }
+  .app:not([data-sheet-for="video"]) .video-panel, .app[data-sheet-for="video"] :is(.property-section, .credits, .reset-all) { display: none; }
+  .sheet-title { padding: var(--space-2) 0; font-size: 13px; font-weight: var(--font-weight-semibold); }
+  .video-options { padding: var(--space-4) var(--space-5) 0; }
+  .video-group { padding: var(--space-5); }
+  .flyover-options { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-3); }
+  .fly-label { color: var(--text-secondary); font-size: var(--text-label-size); }
+  .flyover-options .choices { width: 100%; }
+  .flyover-options .choice-option { flex: 1; }
+  .flyover-options .select { width: 100%; }
+  .flyover-toggles { gap: var(--space-2); }
+  .flyover-toggle { flex: 1; }
+  .flyover-toggle span { flex: 1; justify-content: center; }
+  .flyover-options > .reset-btn { grid-column: 2; justify-self: end; }
 }
