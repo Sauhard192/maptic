@@ -2458,6 +2458,7 @@ flyover = createFlyover({
   getRoutes: () => routes,
   getRoute: (id) => routes.find((r) => r.id === id),
   show: (r) => { r.visible = true; routesChanged(); },
+  rename: (r, name) => renameRoute(r, name),
   addRoute: () => $("#route-upload").click(),
   onLayout: () => requestAnimationFrame(() => map.resize().redraw()),
   closeSheets: () => { $("#sheet-close").click(); closeMenus(); setCameraPanel(false); setFramePanel(false); },
@@ -2578,10 +2579,19 @@ const routeFromEvent = (e) => routes.find((r) => r.id === e.target.closest("[dat
 routeList.addEventListener("input", (e) => {
   const r = routeFromEvent(e);
   if (!r || !e.target.matches(".route-name")) return;
-  r.name = e.target.value;
-  flyover.refresh();
-  saveState();
+  renameRoute(r, e.target.value);
 });
+routeList.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.matches(".route-name")) e.target.blur();
+});
+// Named in the Places list or the video sidebar: both follow.
+function renameRoute(r, name) {
+  r.name = name;
+  const input = routeList.querySelector(`[data-route="${r.id}"] .route-name`);
+  if (input && input.value !== name) input.value = name;
+  flyover.renamed();
+  saveState();
+}
 routeList.addEventListener("click", (e) => {
   const r = routeFromEvent(e);
   const t = e.target.closest("button");

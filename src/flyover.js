@@ -28,7 +28,7 @@ function distance([lon0, lat0], [lon1, lat1]) {
 }
 
 /**
- * app: the page's root. getRoutes(), getRoute(id), show(route), addRoute(),
+ * app: the page's root. getRoutes(), getRoute(id), show(route), rename(route, name), addRoute(),
  * onLayout() after the page's columns change, getView() → the 3D view or null,
  * getGrid() → the loaded elevation or null, toGrid(lon, lat) → [gx, gy],
  * heightAt(lon, lat) → metres, hasArea(), getAreaKey(), isInside(route), fitArea(route), save(),
@@ -279,6 +279,18 @@ export function createFlyover(host) {
     onChange: (v) => { const r = host.getRoute(v); if (r) follow(r); },
   });
   $("#video-route .select-trigger").setAttribute("aria-label", "Route to follow");
+  const nameInput = $("#video-name");
+  nameInput.addEventListener("input", () => { const r = route(); if (r) host.rename(r, nameInput.value); });
+  nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") nameInput.blur(); });
+  /** A route's name changed: show it everywhere, without planning the flight again. */
+  function renamed() {
+    if (!shown) return;
+    syncPanel();
+    if (!line) return;
+    endingCard = null;
+    syncTime();
+    if (endingAt) showEnding(endingAt);
+  }
   function syncPanel() {
     panel.hidden = !shown || (phone.matches && !sheet);
     openBtn.setAttribute("aria-pressed", String(shown));
@@ -290,6 +302,8 @@ export function createFlyover(host) {
     $("#video-empty").hidden = routes.length > 0;
     $("#video-route-group").hidden = !routes.length;
     for (const part of panel.querySelectorAll("[data-needs-route]")) part.hidden = id == null;
+    const name = route()?.name ?? "";
+    if (nameInput.value !== name) nameInput.value = name; // leaves the caret alone while typing
   }
   /** Opens the video section, on this route or the likeliest one. */
   function show(r) {
@@ -627,6 +641,7 @@ export function createFlyover(host) {
 
   return {
     show,
+    renamed,
     close,
     refresh,
     /** The camera to save: the one from before the flight, while following. */

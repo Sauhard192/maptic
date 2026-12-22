@@ -2193,3 +2193,9 @@ body.is-dropping::after {
   }
   .app:has(#video-panel:not([hidden])) .rail { border-radius: 0; }
 }
+
+/* Route names, in the Places list and the video sidebar. */
+.route-name { text-overflow: ellipsis; cursor: text; }
+.route-name:hover:not(:focus) { border-color: var(--border-hover); }
+.video-panel #video-name { flex: none; width: 100%; }
+@media (pointer: coarse) { .video-panel #video-name { min-height: 44px; font-size: var(--text-input-mobile-size); } }
