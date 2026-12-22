@@ -3146,7 +3146,18 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
     return `${base} ${n}`;
   }
 
-  $("#saved-save").addEventListener("click", () => {
+  // Nothing to keep yet: no area, pins or routes.
+  const saveBtn = $("#saved-save");
+  const help = $(".saved-help");
+  const helpText = help.textContent;
+  const isEmpty = () => !(ui.area ?? pendingArea) && !pins.length && !routes.length;
+  function syncSave() {
+    saveBtn.disabled = isEmpty();
+    help.textContent = saveBtn.disabled ? "Nothing to save yet. Pick an area, or add a pin or route first." : helpText;
+  }
+
+  saveBtn.addEventListener("click", () => {
+    if (isEmpty()) { syncSave(); return; } // cleared while the panel was open
     try {
       const entry = compositions.add({ name: suggestName(), thumb: thumbnail(), state: structuredClone(currentState()) });
       deleted = null;
@@ -3198,6 +3209,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   function render() {
     const items = compositions.list();
     syncEmpty();
+    syncSave();
     list.replaceChildren();
     if (deleted) {
       const li = document.createElement("li");
