@@ -1,5 +1,5 @@
 // Route video: the camera follows a route across the land and ends on a
-// graphic of the route with its numbers. The sidebar picks the route, the bar
+// graphic of the route with its numbers. The right sidebar picks the route, the bar
 // under the scene has the timeline and the video's settings, and the same frames export as a video.
 //
 // Each route keeps its own setup in route.fly, so it's saved, undone and
@@ -29,7 +29,8 @@ function distance([lon0, lat0], [lon1, lat1]) {
 
 /**
  * app: the page's root. getRoutes(), getRoute(id), show(route), rename(route, name), addRoute(),
- * getShape() → "view" or "w:h",
+ * getShape() → "view" or "w:h", clear() puts away menus and sheets,
+ * openSettings() opens the settings sheet on phones,
  * onLayout() after the page's columns change, getView() → the 3D view or null,
  * getGrid() → the loaded elevation or null, toGrid(lon, lat) → [gx, gy],
  * heightAt(lon, lat) → metres, hasArea(), getAreaKey(), isInside(route), fitArea(route), save(),
@@ -46,14 +47,11 @@ export function createFlyover(host) {
   const handles = Object.fromEntries([...track.querySelectorAll("[data-handle]")].map((b) => [b.dataset.handle, b]));
 
   const panel = $("#video-panel");
-  const openBtn = $("#video-btn");
   const endingCanvas = $("#flyover-ending");
   const scene = $("#scene3d");
-  const phone = matchMedia("(max-width: 760px)");
   $(".video-empty-art").innerHTML = mapArt({ compact: true });
 
-  let shown = false; // the video section is open
-  let sheet = false; // phones: its settings sheet is up
+  let shown = false; // in Flyover mode, rather than Poster
   let routeCount = 0;
   let id = null; // the route being followed
   let home = null; // the camera from before, put back on close
@@ -323,9 +321,9 @@ export function createFlyover(host) {
     if (endingAt) showEnding(endingAt);
   }
   function syncPanel() {
-    panel.hidden = !shown || (phone.matches && !sheet);
-    openBtn.setAttribute("aria-pressed", String(shown));
-    $("#flyover-settings").setAttribute("aria-expanded", String(!panel.hidden));
+    panel.hidden = !shown;
+    $("#mode-poster").setAttribute("aria-pressed", String(!shown));
+    $("#mode-flyover").setAttribute("aria-pressed", String(shown));
     if (!shown) return;
     const routes = host.getRoutes();
     names.splice(0, names.length, ...routes.map((r) => ({ value: r.id, label: r.name || "Route" })));
@@ -336,25 +334,26 @@ export function createFlyover(host) {
     const name = route()?.name ?? "";
     if (nameInput.value !== name) nameInput.value = name; // leaves the caret alone while typing
   }
-  /** Opens the video section, on this route or the likeliest one. */
+  /** Switches to Flyover, on this route or the likeliest one. */
   function show(r) {
     if (exporting) return;
+    host.clear();
     const wasShown = shown;
     shown = true;
     app.dataset.video = "on";
     const routes = host.getRoutes();
     routeCount = routes.length;
     const pick = r ?? routes.find((q) => q.visible) ?? routes[0];
-    sheet = !pick; // phones: with nothing to play, the way to add a route
     syncPanel();
+    if (!pick) host.openSettings(); // phones: nothing to play yet, so the way to add a route
     if (!wasShown) host.onLayout();
     if (pick && (r || id == null)) follow(pick);
   }
-  /** Closes it, and puts the scene back as it was. */
+  /** Back to Poster, with the scene as it was. */
   function close() {
     if (!shown || exporting) return;
     leave();
-    shown = sheet = false;
+    shown = false;
     delete app.dataset.video;
     syncPanel();
     host.onLayout();
@@ -373,7 +372,7 @@ export function createFlyover(host) {
       host.setStatus("Area fitted to the route, to follow all of it", "hint");
     } else refresh();
   }
-  // Stops following; the section stays open.
+  // Stops following; the mode stays.
   function leave() {
     if (id == null) return;
     pause();
@@ -456,21 +455,10 @@ export function createFlyover(host) {
 
   /* ---------- Controls ---------- */
   playBtn.addEventListener("click", () => (playing ? pause() : play()));
-  openBtn.addEventListener("click", () => (shown ? close() : show()));
-  for (const q of ["#flyover-close", "#video-close"]) $(q).addEventListener("click", () => {
-    // On phones the sheet closes first; the player has its own close button.
-    if (q === "#video-close" && phone.matches && id != null) setSheet(false);
-    else close();
-  });
+  $("#mode-poster").addEventListener("click", close);
+  $("#mode-flyover").addEventListener("click", () => { if (!shown) show(); });
   $("#video-add-route").addEventListener("click", () => host.addRoute());
-  // Phones: the settings are a sheet over the bottom bar, one sheet at a time.
-  function setSheet(on) {
-    sheet = on;
-    syncPanel();
-  }
-  $("#flyover-settings").addEventListener("click", () => { const on = panel.hidden; host.closeSheets(); setSheet(on); });
-  for (const q of ["#nav-places", "#nav-style", "#nav-export", "#frame-btn"]) $(q).addEventListener("click", () => { if (sheet) setSheet(false); });
-  phone.addEventListener("change", syncPanel);
+  $("#flyover-settings").addEventListener("click", () => host.openSettings());
 
   // A setting changed: plan again if it moves the camera, and show the result.
   function apply(next) {
