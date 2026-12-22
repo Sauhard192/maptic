@@ -1373,7 +1373,14 @@ function setExportAspect(v) {
   saveState();
 }
 // The same choices as small shapes: in the Export menu and in the 3D view's corner.
-const frameGrids = [$("#export-frame-grid"), $("#frame-panel-grid"), $("#video-frame-grid")];
+const frameGrids = [$("#export-frame-grid"), $("#frame-panel-grid")];
+// The video bar has it as a dropdown.
+const videoFrame = createSelect($("#video-frame"), {
+  value: settings3d.exportAspect,
+  options: ASPECTS,
+  onChange: setExportAspect,
+});
+$("#video-frame .select-trigger").setAttribute("aria-label", "Video shape");
 for (const frameGrid of frameGrids) for (const o of ASPECTS) {
   const [a, b] = o.value === "view" ? [0, 0] : o.value.split(":").map(Number);
   const k = a ? 14 / Math.max(a, b) : 0;
@@ -1387,6 +1394,8 @@ for (const frameGrid of frameGrids) for (const o of ASPECTS) {
   frameGrid.append(btn);
 }
 function syncExportFrame() {
+  flyover?.fit(); // the route video's scene takes the shape
+  videoFrame.set(settings3d.exportAspect);
   for (const grid of frameGrids) {
     for (const b of grid.children) b.setAttribute("aria-pressed", String(b.dataset.value === settings3d.exportAspect));
   }
@@ -2458,6 +2467,7 @@ flyover = createFlyover({
   getRoutes: () => routes,
   getRoute: (id) => routes.find((r) => r.id === id),
   show: (r) => { r.visible = true; routesChanged(); },
+  getShape: () => settings3d.exportAspect,
   rename: (r, name) => renameRoute(r, name),
   addRoute: () => $("#route-upload").click(),
   onLayout: () => requestAnimationFrame(() => map.resize().redraw()),

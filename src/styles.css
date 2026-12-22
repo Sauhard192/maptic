@@ -2088,8 +2088,8 @@ body.is-dropping::after {
    set by flyover.js) keeps notes, buttons and the frame preview above it. */
 .flyover {
   position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-3); z-index: var(--z-index-raised);
-  display: flex; flex-direction: column; gap: var(--space-3);
-  max-width: 680px; margin-inline: auto; padding: var(--space-2) var(--space-4);
+  display: flex; flex-direction: column; gap: var(--space-2);
+  max-width: 920px; margin-inline: auto; padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-card); background: var(--surface-panel); box-shadow: var(--shadow-popover);
   font-size: var(--text-label-size);
 }
@@ -2117,21 +2117,20 @@ body.is-dropping::after {
 :is(.flyover-handle, .flyover-head-mark):focus-visible { outline: 2px solid var(--border-focus, var(--brand-500)); outline-offset: 1px; border-radius: var(--radius-small); }
 /* The route's name and numbers, as they'll be in the video. */
 .flyover-stats {
-  position: absolute; left: var(--space-4); bottom: calc(var(--flyover-h, 0px) + var(--space-4)); z-index: 2;
-  display: flex; flex-direction: column; gap: 2px; max-width: 60%; pointer-events: none;
-  color: var(--peak-ink); font-size: var(--text-label-size); font-variant-numeric: tabular-nums;
+  position: absolute; left: calc(6 * var(--video-u, 4px)); bottom: calc(5 * var(--video-u, 4px)); z-index: 2;
+  display: flex; flex-direction: column; gap: calc(1.2 * var(--video-u, 4px)); max-width: 88%; line-height: 1.1; pointer-events: none;
+  color: var(--peak-ink); font-size: calc(3.4 * var(--video-u, 4px)); font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums;
   text-shadow: 0 0 2px var(--peak-halo), 0 0 2px var(--peak-halo), 0 0 4px var(--peak-halo);
 }
-.flyover-stats b { font-size: 15px; font-weight: var(--font-weight-semibold); }
-/* The flight moves the camera: its buttons step aside. */
-.app[data-flyover="on"] :is(#camera-btn, #north-btn, #pin3d-btn) { display: none; }
+.flyover-stats b { font-size: calc(4.4 * var(--video-u, 4px)); font-weight: var(--font-weight-semibold); }
+/* The flight moves the camera and the bar has the frame: the scene's buttons step aside. */
+.app[data-flyover="on"] .scene3d-tools { display: none; }
 @media (min-width: 761px) {
   .app[data-flyover="on"] .status { bottom: calc(var(--flyover-h, 0px) + var(--space-6)); }
 }
 @media (max-width: 760px) {
-  .flyover { left: var(--space-2); right: var(--space-2); bottom: var(--space-2); padding: var(--space-2) var(--space-3); }
+  .flyover { left: var(--space-2); right: var(--space-2); bottom: calc(var(--sheet-cover, 0px) + var(--space-2)); padding: var(--space-2) var(--space-3); }
   .flyover-timeline { gap: var(--space-2); }
-  .app[data-flyover="on"] .scene3d-tools { bottom: calc(var(--flyover-h, 0px) + var(--space-3)); }
 }
 @media (pointer: coarse) {
   .flyover-track { height: 44px; }
@@ -2158,7 +2157,7 @@ body.is-dropping::after {
 /* The closing graphic, over the scene (route-card.js draws it). */
 .flyover-ending { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; }
 .flyover-ending[hidden] { display: none; }
-.app[data-video-ending="on"] :is(.export-preview, .flyover-stats) { display: none; }
+.app[data-video-ending="on"] .flyover-stats { display: none; }
 
 /* Route video sidebar: on the left, where the map was. */
 .video-panel[hidden], .video-panel [hidden] { display: none; }
@@ -2167,13 +2166,10 @@ body.is-dropping::after {
 .video-panel-head h2 { margin: 0; font-size: 15px; font-weight: var(--font-weight-semibold); }
 .video-group { position: relative; padding: var(--space-4); }
 .video-group ~ .video-group::before { content: ""; position: absolute; top: 0; left: var(--space-4); right: var(--space-4); border-top: var(--border-width-default) solid var(--border-subtle); }
-.video-panel .choices { flex-wrap: nowrap; }
 .video-panel .field > .helper { margin: 0; }
 .video-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; color: var(--text-secondary); font-size: var(--text-label-size); }
 .video-empty strong { color: var(--text-primary); font-weight: var(--font-weight-medium); }
 .video-empty .ui-button { margin-top: var(--space-2); }
-.video-foot { position: sticky; bottom: 0; z-index: 1; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--surface-panel); }
-.video-foot .ui-button { width: 100%; }
 @media (min-width: 761px) {
   .app[data-video="on"] { grid-template-columns: 280px minmax(0, 1fr) 328px; }
   .app[data-video="on"] :is(#map, .stage-tools, .split-handle, .area-tip, .map-strip, .scene-area-btn) { display: none !important; }
@@ -2199,3 +2195,40 @@ body.is-dropping::after {
 .route-name:hover:not(:focus) { border-color: var(--border-hover); }
 .video-panel #video-name { flex: none; width: 100%; }
 @media (pointer: coarse) { .video-panel #video-name { min-height: 44px; font-size: var(--text-input-mobile-size); } }
+
+/* The video's settings, under the timeline. They wrap when the scene is
+   narrow; on phones they scroll sideways, with Export kept in view. */
+.flyover-controls { display: flex; align-items: center; gap: var(--space-3); padding-bottom: var(--space-1); }
+.flyover-options { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.flyover-options > *, .flyover-toggles { flex: none; }
+.flyover-options .choices { flex-wrap: nowrap; margin: 0; }
+.flyover-options .choice-option { flex: none; min-width: 44px; padding-inline: var(--space-2); white-space: nowrap; }
+.flyover-options .select { width: 128px; margin: 0; }
+.flyover-toggles { display: flex; gap: var(--space-1); }
+.flyover-toggle { position: relative; display: inline-flex; cursor: pointer; }
+.flyover-toggle input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.flyover-toggle span {
+  display: inline-flex; align-items: center; min-height: var(--control-height-default); padding: 0 var(--space-2);
+  border: 1px solid var(--border-default); border-radius: var(--radius-control); color: var(--text-secondary);
+  font-size: var(--text-caption-size); font-weight: var(--font-weight-medium);
+}
+.flyover-toggle:hover span { border-color: var(--border-hover); }
+.flyover-toggle input:checked + span { border-color: var(--brand-500); background: var(--surface-nav-selected); color: var(--text-nav-selected); }
+.flyover-toggle input:focus-visible + span { outline: 2px solid var(--border-focus, var(--brand-500)); outline-offset: 1px; }
+.flyover-options [hidden], #video-show-ending[hidden] { display: none; }
+#flyover-export { flex: none; }
+@media (pointer: coarse) { .flyover-toggle span { min-height: 44px; } }
+@media (max-width: 760px) {
+  .flyover-options { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .flyover-options::-webkit-scrollbar { display: none; }
+}
+
+/* While following a route the scene is the video's frame: flyover.js sizes
+   it inside .video-area, the room above the bar. */
+.video-area { position: absolute; inset: var(--space-3) var(--space-3) calc(var(--flyover-h, 0px) + var(--space-3)); visibility: hidden; pointer-events: none; }
+.app:not([data-view="3d"]) .flyover { display: none; }
+.app[data-video-frame="on"] .stage { background: var(--surface-control); }
+.app[data-video-frame="on"] .stage > #scene3d { right: auto; bottom: auto; border-radius: var(--radius-small); }
+@media (max-width: 760px) {
+  .video-area { inset: var(--space-2) var(--space-2) calc(var(--sheet-cover, 0px) + var(--flyover-h, 0px) + var(--space-1)); }
+}

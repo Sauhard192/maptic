@@ -950,6 +950,9 @@ export function createView3D(container) {
     marker.visible = true;
   }
   let flightPath = null;
+  // In tall frames the field of view opens up, so as much land shows across
+  // the frame as a square one would.
+  const flightFov = () => deg(2 * Math.atan(Math.tan(rad(FLIGHT_FOV / 2)) / Math.min(1, camera.aspect)));
   function planFlightPath(path) {
     flightScale = opts.exaggeration;
     flight = planFlight({
@@ -1625,6 +1628,7 @@ export function createView3D(container) {
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    if (flightSpec) camera.fov = flightFov();
     camera.updateProjectionMatrix();
     // Line widths are in CSS pixels of the view.
     for (const m of lineMats()) m.resolution.set(w, h);
@@ -2247,14 +2251,13 @@ export function createView3D(container) {
   previewTarget.texture.colorSpace = THREE.SRGBColorSpace; // as on screen
   let previewAt = 0;
   const phoneMQ = window.matchMedia("(max-width: 760px)");
-  let previewInset = 0; // px of the view's bottom covered by a sheet (phones)
   let previewBuf = new Uint8Array(4);
   // Returns false when it waited (throttled), so the caller can try again.
   // ss: supersampling. While the camera moves the preview is drawn at 1×
   // (cheap, a ninth of the pixels to read back); once it settles, sharp at 3×.
   function drawPreview(force = false, ss = 3) {
     const a = exportAspect();
-    previewEl.hidden = !a || !data;
+    previewEl.hidden = !a || !data || !!flightSpec; // following a route, the view is the frame
     if (previewEl.hidden) return true;
     const now = performance.now();
     if (!force && now - previewAt < 150) return false;
@@ -2268,7 +2271,7 @@ export function createView3D(container) {
     const ph = Math.max(8, Math.round(H * s));
     const m = 12;
     // Phones: top right (the scene buttons sit along the bottom); else bottom right.
-    const top = phoneMQ.matches ? m : Math.max(m, h - ph - m - previewInset);
+    const top = phoneMQ.matches ? m : Math.max(m, h - ph - m);
     Object.assign(previewEl.style, { left: `${w - pw - m}px`, top: `${top}px`, width: `${pw}px`, height: `${ph}px` });
     previewEl.lastElementChild.textContent = opts.exportAspect;
     paintFrame(previewCanvas, pw, ph, ss);
@@ -2430,7 +2433,7 @@ export function createView3D(container) {
         roll = 0;
         pinStop = null;
         syncGroundControls();
-        setCamera({ fov: FLIGHT_FOV });
+        setCamera({ fov: flightFov() });
       }
       flightSpec = spec;
       if (!spec) posed = false;
@@ -2543,11 +2546,8 @@ export function createView3D(container) {
       canvas.style.width = `${pw}px`;
       return true;
     },
-    /** Keeps the corner preview above a sheet covering the bottom of the view. */
-    setPreviewInset(px) {
-      previewInset = Math.max(0, px);
-      drawPreview(true);
-    },
+    /** Takes the container's size now, rather than at the next frame. */
+    resize,
     toSvg,
     toPng() {
       return withFrame((W, H) => pngInFrame(W, H));

@@ -1,6 +1,6 @@
 // Route video: the camera follows a route across the land and ends on a
-// graphic of the route with its numbers. The sidebar holds its settings, a
-// player sits under the scene, and the same frames export as a video.
+// graphic of the route with its numbers. The sidebar picks the route, the bar
+// under the scene has the timeline and the video's settings, and the same frames export as a video.
 //
 // Each route keeps its own setup in route.fly, so it's saved, undone and
 // stored in compositions with the route:
@@ -29,6 +29,7 @@ function distance([lon0, lat0], [lon1, lat1]) {
 
 /**
  * app: the page's root. getRoutes(), getRoute(id), show(route), rename(route, name), addRoute(),
+ * getShape() → "view" or "w:h",
  * onLayout() after the page's columns change, getView() → the 3D view or null,
  * getGrid() → the loaded elevation or null, toGrid(lon, lat) → [gx, gy],
  * heightAt(lon, lat) → metres, hasArea(), getAreaKey(), isInside(route), fitArea(route), save(),
@@ -45,6 +46,7 @@ export function createFlyover(host) {
   const panel = $("#video-panel");
   const openBtn = $("#video-btn");
   const endingCanvas = $("#flyover-ending");
+  const scene = $("#scene3d");
   const phone = matchMedia("(max-width: 760px)");
   $(".video-empty-art").innerHTML = mapArt({ compact: true });
 
@@ -159,12 +161,12 @@ export function createFlyover(host) {
     const r = route();
     if (!r) return;
     const f = setup(r);
-    for (const group of panel.querySelectorAll(".choices[data-fly]")) {
+    for (const group of app.querySelectorAll(".choices[data-fly]")) {
       for (const b of group.children) b.setAttribute("aria-pressed", String(b.dataset.value === String(f[group.dataset.fly])));
     }
-    for (const input of panel.querySelectorAll("input[data-fly]")) input.checked = f[input.dataset.fly];
-    for (const b of panel.querySelectorAll("[data-fly-reset]")) b.hidden = b.dataset.flyReset.split(" ").every((k) => f[k] === FLY_DEFAULTS[k]);
-    $("#video-show-ending").disabled = !f.ending;
+    for (const input of app.querySelectorAll("input[data-fly]")) input.checked = f[input.dataset.fly];
+    for (const b of app.querySelectorAll("[data-fly-reset]")) b.hidden = b.dataset.flyReset.split(" ").every((k) => f[k] === FLY_DEFAULTS[k]);
+    $("#video-show-ending").hidden = !f.ending;
     if (!line) return;
     const section = (f.end - f.start) * line.length;
     $("#video-section").textContent = `${(section / 1000).toFixed(section < 10000 ? 2 : 1)} km · ↑ ${metres(climbTo(f.reverse ? f.start : f.end, f))}`;
@@ -229,7 +231,7 @@ export function createFlyover(host) {
     const ctx = endingCanvas.getContext("2d");
     ctx.setTransform(w / W, 0, 0, h / H, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    drawCard(ctx, W, H, t, endingCard, { bottom: el.offsetHeight + 12 }); // clear of the player
+    drawCard(ctx, W, H, t, endingCard);
   }
   new ResizeObserver(() => { if (endingAt) showEnding(endingAt); }).observe(endingCanvas);
   function setPlaying(on) {
@@ -301,7 +303,7 @@ export function createFlyover(host) {
     picker.set(id);
     $("#video-empty").hidden = routes.length > 0;
     $("#video-route-group").hidden = !routes.length;
-    for (const part of panel.querySelectorAll("[data-needs-route]")) part.hidden = id == null;
+    for (const part of app.querySelectorAll("[data-needs-route]")) part.hidden = id == null;
     const name = route()?.name ?? "";
     if (nameInput.value !== name) nameInput.value = name; // leaves the caret alone while typing
   }
@@ -351,12 +353,14 @@ export function createFlyover(host) {
     line = null;
     delete app.dataset.flyover;
     el.hidden = stats.hidden = true;
-    app.style.removeProperty("--flyover-h");
+    delete app.dataset.videoFrame;
+    for (const k of ["--flyover-h", "--video-u"]) app.style.removeProperty(k);
+    scene.removeAttribute("style");
     syncPanel();
     const view = host.getView();
     if (view) {
       view.setFlight(null);
-      view.setPreviewInset(0);
+      view.resize();
       if (home && homeArea === host.getAreaKey()) view.setView(home);
       else { view.setCamera({ fov: 30 }); view.resetView(); }
     }
@@ -390,17 +394,36 @@ export function createFlyover(host) {
     el.hidden = false;
     drawProfile();
     sync();
+    if (first) fit();
     seek(time);
-    if (first) { fit(); play(); }
+    if (first) play();
   }
-  // The corner preview and notes sit above the player.
+  // The scene takes the video's shape, as large as fits above the bar.
+  const area = $("#video-area");
   function fit() {
-    if (el.hidden) return;
-    const h = el.offsetHeight + 12;
-    app.style.setProperty("--flyover-h", `${h}px`);
-    host.getView()?.setPreviewInset(h);
+    if (el.hidden || exporting) return;
+    app.style.setProperty("--flyover-h", `${el.offsetHeight + 12}px`);
+    app.dataset.videoFrame = "on";
+    const w = area.clientWidth;
+    const h = area.clientHeight;
+    if (w < 40 || h < 40) return;
+    const [a, b] = host.getShape().split(":").map(Number); // "view" fills the room
+    const shape = a && b ? a / b : w / h;
+    const W = Math.round(Math.min(w, h * shape));
+    const H = Math.round(Math.min(h, w / shape));
+    Object.assign(scene.style, {
+      left: `${area.offsetLeft + Math.round((w - W) / 2)}px`,
+      top: `${area.offsetTop + Math.round((h - H) / 2)}px`,
+      width: `${W}px`,
+      height: `${H}px`,
+    });
+    app.style.setProperty("--video-u", `${Math.min(W, H) / 100}px`);
+    host.getView()?.resize();
+    if (line && !playing) seek(time);
   }
-  new ResizeObserver(fit).observe(el);
+  const room = new ResizeObserver(fit);
+  room.observe(el);
+  room.observe(area);
 
   /* ---------- Controls ---------- */
   playBtn.addEventListener("click", () => (playing ? pause() : play()));
@@ -436,7 +459,7 @@ export function createFlyover(host) {
     play();
   }
   $("#video-show-ending").addEventListener("click", playEnding);
-  panel.addEventListener("click", (e) => {
+  app.addEventListener("click", (e) => {
     if (id == null) return;
     const reset = e.target.closest("[data-fly-reset]");
     if (reset) {
@@ -449,7 +472,7 @@ export function createFlyover(host) {
     const key = b.parentElement.dataset.fly;
     apply({ [key]: key === "length" ? +b.dataset.value : b.dataset.value });
   });
-  panel.addEventListener("change", (e) => {
+  app.addEventListener("change", (e) => {
     const key = e.target.dataset?.fly;
     if (key && id != null) apply({ [key]: e.target.checked });
   });
@@ -641,6 +664,7 @@ export function createFlyover(host) {
 
   return {
     show,
+    fit,
     renamed,
     close,
     refresh,
