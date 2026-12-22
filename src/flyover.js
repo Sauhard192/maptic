@@ -7,7 +7,8 @@
 //   { start, end (0…1 along it), reverse, camera, length (s, all of it), stats, ending }
 import { download } from "./export.js";
 import { mapArt } from "./map-art.js";
-import { cardLength, drawCard, routeShape, CARD_COVERS } from "./route-card.js";
+import { cardLength, cardView, drawCard, routeShape, CARD_COVERS } from "./route-card.js";
+import { boundsOf, loadLand } from "./route-land.js";
 
 const FPS = 30;
 const SHORT_SIDE = 1080; // video px on its shorter side
@@ -30,6 +31,7 @@ function distance([lon0, lat0], [lon1, lat1]) {
  * app: the page's root. getRoutes(), getRoute(id), show(route), rename(route, name), addRoute(),
  * getShape() → "view" or "w:h", clear() puts away menus and sheets,
  * openSettings() opens the settings sheet on phones,
+ * getLevels() the area's contours, lineColour(height),
  * foldMap(on) folds the map away, or puts it back; onFollow() when the followed route changes, getView() → the 3D view or null,
  * getGrid() → the loaded elevation or null, toGrid(lon, lat) → [gx, gy],
  * heightAt(lon, lat) → metres, hasArea(), getAreaKey(), isInside(route), fitArea(route), save(),
@@ -141,12 +143,73 @@ export function createFlyover(host) {
       colour: r.colour,
       name: r.name || "Route",
       distance,
-      digits: distance < 10000 ? 2 : 1,
+      digits: distance < 1000 ? 2 : 1,
       climb: climbTo(f.reverse ? f.start : f.end, f),
       top: Math.max(...line.heights.slice(from, to + 1)),
       ink,
       background: halo,
+      land: cardLand(),
     };
+  }
+  // The contours behind it: the frame's own once they've loaded, until then
+  // (or offline) the area's, which may not fill the frame.
+  let land = null; // { key, grid, levels }
+  let landLoad = null; // { key, abort, done }
+  let landTimer = 0;
+  function cardLand() {
+    const grid = host.getGrid();
+    const own = land && land.key === landKey()?.key ? land : null;
+    const from = own ?? { grid, levels: host.getLevels() };
+    const k = grid.scale / from.grid.scale;
+    return {
+      levels: from.levels,
+      k,
+      x: (from.grid.px0 + 0.5) * k - grid.px0 - 0.5,
+      y: (from.grid.py0 + 0.5) * k - grid.py0 - 0.5,
+      colour: host.lineColour,
+      size: own ? null : [grid.W - 1, grid.H - 1],
+    };
+  }
+  // Which land the ending needs, for this section and this video shape.
+  function landKey() {
+    const f = setup();
+    const grid = host.getGrid();
+    const W = scene.clientWidth;
+    const H = scene.clientHeight;
+    if (!f.ending || !line || !grid || !W || !H) return null;
+    // A little over the frame, so small changes of size need nothing new.
+    const shape = Math.round((W / H) * 20) / 20;
+    const [x0, y0, x1, y1] = cardView(routeShape(line.points, line.at, f.start, f.end, false), shape * 1000, 1000);
+    const [mx, my] = [(x1 - x0) * 0.03, (y1 - y0) * 0.03];
+    const bounds = boundsOf(grid, [x0 - mx, y0 - my, x1 + mx, y1 + my]);
+    return { bounds, key: Object.values(bounds).map((v) => v.toFixed(4)).join() };
+  }
+  function getLand() {
+    const need = landKey();
+    if (!need || land?.key === need.key || landLoad?.key === need.key) return landLoad?.done;
+    landLoad?.abort.abort();
+    const abort = new AbortController();
+    const load = { key: need.key, abort };
+    landLoad = load;
+    load.done = loadLand(need.bounds, abort.signal)
+      .then((got) => {
+        if (landLoad !== load) return;
+        land = { key: need.key, ...got };
+        if (!exporting) restyle();
+      })
+      .catch((err) => { if (!abort.signal.aborted) console.warn("The ending keeps the area's contours", err); })
+      .finally(() => { if (landLoad === load) landLoad = null; });
+    return load.done;
+  }
+  // Soon, once: trimming and resizing ask many times over.
+  function wantLand() {
+    clearTimeout(landTimer);
+    landTimer = setTimeout(() => { if (line && !exporting) getLand(); }, 400);
+  }
+  /** Colours or contours changed: draw the ending afresh. */
+  function restyle() {
+    endingCard = null;
+    if (endingAt && line && host.getGrid()) showEnding(endingAt);
   }
 
   /* ---------- Drawing the player ---------- */
@@ -233,6 +296,7 @@ export function createFlyover(host) {
   let endingAt = 0;
   let endingCard = null; // worked out once, as it starts
   function showEnding(t) {
+    if (t && line && !endingCard && !host.getGrid()) return; // the area is changing
     if (!t || !line) {
       if (!endingAt) return;
       endingAt = 0;
@@ -292,6 +356,7 @@ export function createFlyover(host) {
     const view = host.getView();
     const f = setup(r);
     endingCard = null;
+    wantLand();
     return view.setFlight({
       id: r.id, colour: r.colour, width: r.width, points: line.points,
       from: f.start, to: f.end, reverse: f.reverse, style: f.camera, duration: flightLength(f),
@@ -449,6 +514,7 @@ export function createFlyover(host) {
     });
     app.style.setProperty("--video-u", `${Math.min(W, H) / 100}px`);
     host.getView()?.resize();
+    wantLand();
     if (line && !playing) seek(time);
   }
   const room = new ResizeObserver(fit);
@@ -615,7 +681,7 @@ export function createFlyover(host) {
     const view = host.getView();
     const resume = time;
     const f = setup();
-    const last = card();
+    let last = null;
     showEnding(0);
     exporting = true;
     stopped = false;
@@ -631,6 +697,12 @@ export function createFlyover(host) {
     try {
       const { startVideo } = await import("./video.js");
       await document.fonts.ready;
+      if (f.ending) {
+        note.textContent = "Loading the land for the ending…";
+        await Promise.race([getLand(), new Promise((r) => setTimeout(r, 10000))]);
+        if (stopped) throw new DOMException("Cancelled", "AbortError");
+        last = card();
+      }
       await view.renderFlight({
         fps: FPS,
         short: SHORT_SIDE,
@@ -698,6 +770,7 @@ export function createFlyover(host) {
   return {
     show,
     fit,
+    restyle,
     pause,
     /** In Flyover mode? */
     get shown() { return shown; },
