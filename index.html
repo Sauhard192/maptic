@@ -128,6 +128,7 @@
                 <dt>Search</dt><dd>A place name, coordinates or a Google Maps link</dd>
                 <dt>Add a pin</dt><dd>Pin tool, then click the map; drag to move</dd>
                 <dt>Add a route</dt><dd>Drop a GPX, KML, GeoJSON or TCX file anywhere</dd>
+                <dt>Follow a route</dt><dd>Play button beside it in Routes, then Export video</dd>
               </dl>
               <p class="help-title">3D view</p>
               <dl class="help-list">
@@ -240,6 +241,49 @@
               <p class="helper camera-hint">Drag to turn, right-drag to move, scroll to zoom. With the view focused, arrow keys turn and tilt.</p>
             </div>
           </div>
+          <!-- Route flyover: what it says on screen, and its player (flyover.js). -->
+          <div class="flyover-stats" id="flyover-stats" hidden><b></b><span></span></div>
+          <section class="flyover" id="flyover" aria-label="Route flyover" hidden>
+            <div class="flyover-head">
+              <h2 id="flyover-name"></h2>
+              <button type="button" class="ui-button ui-button--primary flyover-export" id="flyover-export">
+                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
+                Export video
+              </button>
+              <button type="button" class="ui-button ui-button--tertiary icon-button" id="flyover-close" aria-label="Close flyover" data-tip="Close flyover">
+                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+              </button>
+            </div>
+            <div class="flyover-timeline">
+              <button type="button" class="ui-button ui-button--secondary icon-button" id="flyover-play" aria-label="Play">
+                <svg class="ui-icon flyover-icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10l8-5z" /></svg>
+                <svg class="ui-icon flyover-icon-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9" /></svg>
+              </button>
+              <div class="flyover-track" id="flyover-track">
+                <svg viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true"><path class="flyover-profile" /></svg>
+                <i class="flyover-cut" data-cut="start"></i>
+                <i class="flyover-cut" data-cut="end"></i>
+                <button type="button" class="flyover-head-mark" role="slider" data-handle="at" aria-label="Position along the route" aria-valuemin="0" aria-valuemax="100"></button>
+                <button type="button" class="flyover-handle" role="slider" data-handle="start" aria-label="Start of the section" aria-valuemin="0" aria-valuemax="100" data-tip="Drag to trim the start"></button>
+                <button type="button" class="flyover-handle" role="slider" data-handle="end" aria-label="End of the section" aria-valuemin="0" aria-valuemax="100" data-tip="Drag to trim the end"></button>
+              </div>
+              <span class="flyover-time" id="flyover-time"></span>
+            </div>
+            <div class="flyover-options">
+              <div class="choices" role="group" aria-label="Camera" data-fly="camera">
+                <button type="button" class="choice-option" data-value="chase">Chase</button>
+                <button type="button" class="choice-option" data-value="high">High</button>
+                <button type="button" class="choice-option" data-value="side">Side</button>
+              </div>
+              <div class="choices" role="group" aria-label="Length" data-fly="length">
+                <button type="button" class="choice-option" data-value="15">15 s</button>
+                <button type="button" class="choice-option" data-value="30">30 s</button>
+                <button type="button" class="choice-option" data-value="60">60 s</button>
+              </div>
+              <label class="switch-label"><span>Reverse</span><input type="checkbox" data-fly="reverse" /></label>
+              <label class="switch-label"><span>Stats</span><input type="checkbox" data-fly="stats" /></label>
+            </div>
+          </section>
         </div>
         <div class="stage-empty" id="empty3d" hidden>
           <span class="empty-art-slot"></span>
@@ -633,6 +677,18 @@
         </div>
       </aside>
     </div>
+    <!-- Making the flyover video: keeps everything else still until it's done. -->
+    <dialog class="video-dialog" id="video-dialog" aria-labelledby="video-title">
+      <h2 id="video-title">Making your video</h2>
+      <div class="video-stage" id="video-stage"></div>
+      <span class="progress" aria-hidden="true"><i id="video-bar"></i></span>
+      <p class="helper" id="video-note" role="status"></p>
+      <div class="video-actions">
+        <button type="button" class="ui-button ui-button--secondary" id="video-cancel">Cancel</button>
+        <button type="button" class="ui-button ui-button--secondary" id="video-share" hidden>Share</button>
+        <button type="button" class="ui-button ui-button--primary" id="video-save" hidden>Download</button>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

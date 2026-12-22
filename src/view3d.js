@@ -4,6 +4,7 @@
 
 import * as THREE from "three";
 import { PIN_SIZE as PIN } from "./pins.js";
+import { planFlight } from "./flight.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -671,6 +672,17 @@ export function createView3D(container) {
     diff.tex.needsUpdate = true;
     // 3. Draw the cells at full size; DOM overlays (peaks, pins) sit on top.
     renderer.render(diff.scene, diff.cam);
+    // A flight's line and marker go on top, whole: diffusion would break them up.
+    if (flightObjs.length) {
+      const back = scene.background;
+      scene.background = null;
+      ditherMesh.visible = false;
+      renderer.autoClear = false;
+      renderer.render(scene, camera);
+      renderer.autoClear = true;
+      ditherMesh.visible = true;
+      scene.background = back;
+    }
   }
 
   function applyShade() {
@@ -782,6 +794,7 @@ export function createView3D(container) {
     const w = container.clientWidth || 1;
     const h = container.clientHeight || 1;
     for (const r of routeInput) {
+      if (r.id === flightSpec?.id) continue; // drawn by its flight
       const pos = [];
       for (const seg of r.segments) {
         for (let i = 0; i < seg.length - 1; i++) {
@@ -818,8 +831,185 @@ export function createView3D(container) {
       routeSets.push({ pos, col, mat, dashed: r.dashed });
     }
     applyRouteDash();
+    buildFlight();
   }
-  const lineMats = () => [lineMat, indexMat, ridgeMat, ...routeObjs.map((o) => o.material)];
+
+  /* ---------- Flight ----------
+     Following a route: a pale line for the whole route, a full one that
+     draws itself up to a marker, and the camera planned by flight.js.
+     flightSpec: { id, colour, width, points: [[gx, gy]...], from, to (0…1
+     along it), reverse, style, duration }. */
+  let flightSpec = null;
+  let flight = null; // the plan: { duration, pose, timeAt }
+  let flightObjs = [];
+  let flightLine = null; // { obj, ends: distance along at each piece's end }
+  let flightTime = 0;
+  let flightScale = 0; // the height exaggeration it was planned at
+  let posed = false; // the camera stands where the flight put it
+  const FLIGHT_FOV = 42; // wider than the map view: more sense of moving
+  const markerGeo = new THREE.SphereGeometry(1, 24, 16);
+  const marker = new THREE.Group();
+  const markerRim = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
+  const markerDot = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
+  markerDot.scale.setScalar(0.68);
+  markerRim.renderOrder = 10;
+  markerDot.renderOrder = 11;
+  marker.add(markerRim, markerDot);
+  marker.visible = false;
+  scene.add(marker);
+
+  // The land's height (scene units, exaggerated), smooth between cells.
+  function landAt(x, z) {
+    const { s, W, H, Y } = toScene;
+    const e = elevationAt(x / s + W / 2, z / s + H / 2);
+    return e == null ? null : Y(e) * opts.exaggeration;
+  }
+  function buildFlight() {
+    for (const o of flightObjs) {
+      terrain.remove(o);
+      o.geometry.dispose();
+      o.material.dispose();
+    }
+    flightObjs = [];
+    flightLine = null;
+    flight = null;
+    marker.visible = false;
+    if (!flightSpec || !toScene || !data) return;
+    const { X, Y, Z, s } = toScene;
+    const lift = s * 0.15;
+    // The route as pieces about a cell long, with the distance along it.
+    const whole = { x: [], z: [], s: [] };
+    let along = 0;
+    const { points } = flightSpec;
+    for (let i = 0; i < points.length; i++) {
+      const [x1, y1] = points[i];
+      const [x0, y0] = points[Math.max(0, i - 1)];
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      const n = Math.max(1, Math.ceil(len));
+      for (let j = i ? 1 : n; j <= n; j++) {
+        whole.x.push(X(x0 + ((x1 - x0) * j) / n));
+        whole.z.push(Z(y0 + ((y1 - y0) * j) / n));
+        whole.s.push(along + (len * s * j) / n);
+      }
+      along += len * s;
+    }
+    if (whole.x.length < 2 || !along) return;
+    // The part being flown, in its direction.
+    const a = flightSpec.from * along;
+    const b = flightSpec.to * along;
+    const part = { x: [], z: [], s: [] };
+    const put = (x, z, d) => { part.x.push(x); part.z.push(z); part.s.push(d); };
+    const cut = (d) => {
+      let i = 0;
+      while (i < whole.s.length - 2 && whole.s[i + 1] < d) i++;
+      const k = (d - whole.s[i]) / (whole.s[i + 1] - whole.s[i] || 1);
+      put(whole.x[i] + (whole.x[i + 1] - whole.x[i]) * k, whole.z[i] + (whole.z[i + 1] - whole.z[i]) * k, d);
+    };
+    cut(a);
+    for (let i = 0; i < whole.s.length; i++) if (whole.s[i] > a && whole.s[i] < b) put(whole.x[i], whole.z[i], whole.s[i]);
+    cut(b);
+    if (flightSpec.reverse) { part.x.reverse(); part.z.reverse(); part.s.reverse(); }
+    const start = part.s[0];
+    part.s = part.s.map((d) => Math.abs(d - start));
+
+    const line = (path, order, width) => {
+      const pos = [];
+      const ends = [];
+      const y = (i) => elevationAt(path.x[i] / s + toScene.W / 2, path.z[i] / s + toScene.H / 2);
+      let ey = y(0);
+      for (let i = 1; i < path.x.length; i++) {
+        const next = y(i);
+        if (ey != null && next != null) {
+          pos.push(path.x[i - 1], Y(ey) + lift, path.z[i - 1], path.x[i], Y(next) + lift, path.z[i]);
+          ends.push(path.s[i]);
+        }
+        ey = next;
+      }
+      if (!pos.length) return null;
+      const mat = new LineMaterial({ color: 0xffffff, linewidth: width });
+      smoothEdges(mat);
+      mat.resolution.set(container.clientWidth || 1, container.clientHeight || 1);
+      const geo = new LineSegmentsGeometry();
+      geo.setPositions(pos);
+      const obj = new LineSegments2(geo, mat);
+      obj.frustumCulled = false;
+      obj.renderOrder = order;
+      terrain.add(obj);
+      flightObjs.push(obj);
+      return { obj, ends, pos };
+    };
+    const base = line(whole, 1, flightSpec.width);
+    flightLine = line(part, 2, flightSpec.width + 1);
+    if (!base || !flightLine) return;
+    // For the SVG export and double-taps: the route in its own colour.
+    const c = new THREE.Color(flightSpec.colour);
+    routeSets.push({ pos: base.pos, col: base.pos.map((_, i) => [c.r, c.g, c.b][i % 3]), mat: base.obj.material, dashed: false });
+    colourFlight();
+    planFlightPath(part);
+    flightPath = part;
+    marker.visible = true;
+  }
+  let flightPath = null;
+  function planFlightPath(path) {
+    flightScale = opts.exaggeration;
+    flight = planFlight({
+      path,
+      ground: landAt,
+      style: flightSpec.style,
+      duration: flightSpec.duration,
+      overview: {
+        target: [0, (maxY * opts.exaggeration) / 2, 0],
+        radius: (frameK / Math.tan(rad(FLIGHT_FOV / 2))) * 0.92,
+        phi: rad(90 - 40),
+      },
+    });
+  }
+  function colourFlight() {
+    if (!flightObjs.length) return;
+    const c = new THREE.Color(flightSpec.colour);
+    flightObjs[0].material.color.copy(c).lerp(new THREE.Color(opts.background), 0.6);
+    flightObjs[1]?.material.color.copy(c);
+    markerDot.material.color.copy(c);
+  }
+  // Puts the camera, the marker and the drawn line where they are at t seconds.
+  function flyAt(t) {
+    if (!flight) return null;
+    flightTime = THREE.MathUtils.clamp(t, 0, flight.duration);
+    const p = flight.pose(flightTime);
+    cancelAnimationFrame(flyFrame);
+    cancelAnimationFrame(turnFrame);
+    gliding = false;
+    moved = true;
+    posed = true;
+    controls.target.fromArray(p.target);
+    camera.position.copy(controls.target).add(offset.setFromSpherical(sph.set(p.radius, p.phi, p.theta)));
+    const g = landAt(camera.position.x, camera.position.z);
+    if (g != null) camera.position.y = Math.max(camera.position.y, g + 0.4);
+    updateControls();
+    marker.position.fromArray(p.marker);
+    marker.position.y += 0.05;
+    const done = p.progress * flightPath.s[flightPath.s.length - 1];
+    const { obj, ends } = flightLine;
+    let lo = 0;
+    let hi = ends.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (ends[m] <= done) lo = m + 1; else hi = m; }
+    obj.geometry.instanceCount = lo;
+    sizeMarker();
+    return p.progress;
+  }
+  // The marker keeps its size on screen.
+  function sizeMarker() {
+    if (!marker.visible) return;
+    const h = container.clientHeight || 1;
+    const perPx = (2 * Math.tan(rad(camera.fov / 2))) / h;
+    marker.scale.setScalar(9 * perPx * camera.position.distanceTo(marker.position));
+  }
+  // Touching the view takes the camera back from the flight.
+  for (const type of ["pointerdown", "wheel", "keydown"]) {
+    renderer.domElement.addEventListener(type, () => { posed = false; }, { capture: true, passive: true });
+  }
+
+  const lineMats = () => [lineMat, indexMat, ridgeMat, ...routeObjs.map((o) => o.material), ...flightObjs.map((o) => o.material)];
   // Dashes keep about the same length on screen as you zoom (sized at the
   // middle of the view, in scene units).
   function applyRouteDash() {
@@ -1042,6 +1232,7 @@ export function createView3D(container) {
       lineSets = [];
       addDither(space);
       applyDither();
+      buildRoutes();
       return;
     }
     if (opts.lineStyle === "ridges") {
@@ -1112,9 +1303,15 @@ export function createView3D(container) {
     surfaceMat.color.set(opts.background);
     applyRidgeWidth();
     terrain.scale.y = opts.exaggeration;
-    controls.autoRotate = opts.spin;
+    controls.autoRotate = opts.spin && !flightSpec;
     applyDither();
     applyShade();
+    colourFlight();
+    if (flight && flightScale !== opts.exaggeration) {
+      planFlightPath(flightPath);
+      if (posed) flyAt(flightTime);
+      else marker.position.y = (landAt(marker.position.x, marker.position.z) ?? 0) + 0.05;
+    }
   }
 
   /* ---------- Camera ----------
@@ -1157,7 +1354,7 @@ export function createView3D(container) {
   }
   function keepAboveGround() {
     // Flights and the ground-level eye place the camera on purpose.
-    if (!toScene || gliding || onGround()) return;
+    if (!toScene || gliding || posed || onGround()) return;
     const t = controls.target;
     const cam = camera.position;
     const gt = groundUnder(t.x, t.z);
@@ -1198,6 +1395,7 @@ export function createView3D(container) {
 
   function setCamera({ tilt, turn, zoom, fov, roll: nextRoll } = {}) {
     moved = true;
+    posed = false;
     const now = getCamera();
     if (nextRoll != null) roll = THREE.MathUtils.clamp(nextRoll, -180, 180);
     if (fov != null) {
@@ -1255,6 +1453,7 @@ export function createView3D(container) {
     moved = true;
     cancelAnimationFrame(flyFrame);
     gliding = true;
+    posed = false;
     cancelAnimationFrame(turnFrame);
     const fromTarget = controls.target.clone();
     const from = new THREE.Spherical().setFromVector3(offset.copy(camera.position).sub(controls.target));
@@ -1420,6 +1619,7 @@ export function createView3D(container) {
   });
 
   function resize() {
+    if (exporting) return; // sizes are borrowed; it runs again after
     const w = container.clientWidth;
     const h = container.clientHeight;
     if (!w || !h) return;
@@ -2151,6 +2351,7 @@ export function createView3D(container) {
     if (!gliding) syncGroundControls(); // limits wait while the camera is moving
     updateControls();
     if (cameraMoved() || performance.now() < hotUntil) {
+      sizeMarker();
       renderView();
       placePeaks();
       previewStale = true;
@@ -2222,6 +2423,60 @@ export function createView3D(container) {
     setRoutes(list) {
       routeInput = list;
       buildRoutes();
+    },
+    /** Follows a route (see flightSpec), or stops with null. True when it can fly. */
+    setFlight(spec) {
+      if (spec && !flightSpec) {
+        roll = 0;
+        pinStop = null;
+        syncGroundControls();
+        setCamera({ fov: FLIGHT_FOV });
+      }
+      flightSpec = spec;
+      if (!spec) posed = false;
+      controls.autoRotate = opts.spin && !spec;
+      buildRoutes();
+      return !!flight;
+    },
+    /** The camera and marker at t seconds; returns how far along (0…1). */
+    flyAt,
+    flightTimeAt: (p) => flight?.timeAt(p) ?? 0,
+    /** Ink and halo colours that read on the scene's background. */
+    getInk: () => peakInk(),
+    /**
+     * Draws the flight frame by frame at the export frame's shape, `short` px on
+     * its shorter side. start(canvas) is called once, then frame(i, count) after
+     * each one is drawn (awaited). overlay(ctx, W, H, progress) draws on top.
+     */
+    renderFlight({ fps, short, start, frame, overlay }) {
+      if (!flight) throw new Error("There's no route to follow");
+      return withFrame(async (W, H) => {
+        const ratio = renderer.getPixelRatio();
+        const k = Math.min(short / Math.min(W, H), (short * 2) / Math.max(W, H));
+        const out = document.createElement("canvas");
+        out.width = Math.round((W * k) / 2) * 2; // video sizes are even
+        out.height = Math.round((H * k) / 2) * 2;
+        const ctx = out.getContext("2d");
+        try {
+          renderer.setPixelRatio(k);
+          renderer.setSize(W, H, false);
+          await start(out);
+          await Promise.all(pins.map((p) => p.img.decode().catch(() => {})));
+          const count = Math.round(flight.duration * fps);
+          for (let i = 0; i < count; i++) {
+            const progress = flyAt(i / fps);
+            renderView();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.drawImage(renderer.domElement, 0, 0, out.width, out.height);
+            ctx.scale(out.width / W, out.height / H);
+            drawMarks(ctx, projectPeaks(W, H), projectPins(W, H));
+            overlay?.(ctx, W, H, progress);
+            await frame(i, count);
+          }
+        } finally {
+          renderer.setPixelRatio(ratio);
+        }
+      });
     },
     /** In pin mode a tap on the land fires "groundtap" with { gx, gy }. */
     setPinMode(on) {
@@ -2298,6 +2553,48 @@ export function createView3D(container) {
     if (typeof fn === "function") api[k] = (...args) => { invalidate(); const out = fn(...args); invalidate(); return out; };
   }
 
+  // Peaks and pins, as they're shown on screen (in CSS px of the frame).
+  function drawMarks(ctx, peaksShown, pinsShown) {
+    const { ink, halo } = peakInk();
+    ctx.textAlign = "center";
+    ctx.lineJoin = "round";
+    for (const o of peaksShown) {
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.moveTo(o.sx, o.sy - 7);
+      ctx.lineTo(o.sx + 4.5, o.sy + 1);
+      ctx.lineTo(o.sx - 4.5, o.sy + 1);
+      ctx.closePath();
+      ctx.fill();
+      if (!o.showLabel) continue;
+      const lines = [
+        o.p.name && { text: o.p.name, font: "600 11px Inter, sans-serif" },
+        o.p.height && { text: o.p.height, font: "400 10px Inter, sans-serif" },
+      ].filter(Boolean);
+      let y = o.sy - 11 - (lines.length - 1) * 12;
+      for (const line of lines) {
+        ctx.font = line.font;
+        ctx.strokeStyle = halo;
+        ctx.lineWidth = 3;
+        ctx.strokeText(line.text, o.sx, y);
+        ctx.fillText(line.text, o.sx, y);
+        y += 12;
+      }
+    }
+    // Pins: icon on the point, label above it.
+    for (const o of pinsShown) {
+      if (!o.p.img.naturalWidth) continue; // its picture didn't load
+      ctx.drawImage(o.p.img, o.sx - PIN / 2, o.sy - PIN, PIN, PIN);
+      if (!o.p.label) continue;
+      ctx.font = "600 11px Inter, sans-serif";
+      ctx.fillStyle = ink;
+      ctx.strokeStyle = halo;
+      ctx.lineWidth = 3;
+      ctx.strokeText(o.p.label, o.sx, o.sy - PIN - 4);
+      ctx.fillText(o.p.label, o.sx, o.sy - PIN - 4);
+    }
+  }
+
   async function pngInFrame(w, h) {
     {
       const ratio = renderer.getPixelRatio();
@@ -2316,45 +2613,9 @@ export function createView3D(container) {
       const pinsShown = projectPins(w, h);
       // Back to screen size straight away (the live view resumes after).
       renderer.setPixelRatio(ratio);
-      const { ink, halo } = peakInk();
+      await Promise.all(pinsShown.map((o) => o.p.img.decode().catch(() => {})));
       ctx.scale(k, k);
-      ctx.textAlign = "center";
-      ctx.lineJoin = "round";
-      for (const o of peaksShown) {
-        ctx.fillStyle = ink;
-        ctx.beginPath();
-        ctx.moveTo(o.sx, o.sy - 7);
-        ctx.lineTo(o.sx + 4.5, o.sy + 1);
-        ctx.lineTo(o.sx - 4.5, o.sy + 1);
-        ctx.closePath();
-        ctx.fill();
-        if (!o.showLabel) continue;
-        const lines = [
-          o.p.name && { text: o.p.name, font: "600 11px Inter, sans-serif" },
-          o.p.height && { text: o.p.height, font: "400 10px Inter, sans-serif" },
-        ].filter(Boolean);
-        let y = o.sy - 11 - (lines.length - 1) * 12;
-        for (const line of lines) {
-          ctx.font = line.font;
-          ctx.strokeStyle = halo;
-          ctx.lineWidth = 3;
-          ctx.strokeText(line.text, o.sx, y);
-          ctx.fillText(line.text, o.sx, y);
-          y += 12;
-        }
-      }
-      // Pins: icon on the point, label above it.
-      for (const o of pinsShown) {
-        await o.p.img.decode().catch(() => {});
-        ctx.drawImage(o.p.img, o.sx - PIN / 2, o.sy - PIN, PIN, PIN);
-        if (!o.p.label) continue;
-        ctx.font = "600 11px Inter, sans-serif";
-        ctx.fillStyle = ink;
-        ctx.strokeStyle = halo;
-        ctx.lineWidth = 3;
-        ctx.strokeText(o.p.label, o.sx, o.sy - PIN - 4);
-        ctx.fillText(o.p.label, o.sx, o.sy - PIN - 4);
-      }
+      drawMarks(ctx, peaksShown, pinsShown);
       return new Promise((r) => out.toBlob(r, "image/png"));
     }
   }

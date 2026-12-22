@@ -16,6 +16,7 @@ import { recent } from "./recent.js";
 import { compositions } from "./compositions.js";
 import { ICONS, PIN_COLOURS, iconUrl, readIconFile, parseCoordinates } from "./pins.js";
 import { parseRouteFile, isRouteFile, routeBounds, formatDistance } from "./routes.js";
+import { createFlyover } from "./flyover.js";
 
 const MAX_LEVELS = 1500;
 const DENSE_LEVELS = 250;
@@ -51,6 +52,7 @@ const settings = {
   mapContours: true, // contours drawn on the map, to look around
 };
 const DEFAULTS = structuredClone(settings);
+let flyover = null; // following a route in 3D (made with the routes, below)
 let pendingArea = null; // restored area, waiting for the map to load
 // UI / working state.
 const ui = {
@@ -729,6 +731,7 @@ function push3DPeaks() {
   });
   view3d?.setPins(pinsOnGrid());
   view3d?.setRoutes(routesOnGrid());
+  flyover?.refresh();
   syncPinMarkers(); // map captions follow too (a height appears once elevation loads)
 }
 
@@ -1246,7 +1249,7 @@ async function ensureView3D() {
     view3d.setOptions(settings3d);
     push3DStyle();
     view3d.onCameraChange(syncCompass);
-    view3d.onCameraChange(() => saveState());
+    view3d.onCameraChange(() => { if (!flyover?.active) saveState(); });
     sync3D();
     push3DPeaks();
     return view3d;
@@ -2434,6 +2437,7 @@ function routesOnGrid() {
 function routesChanged({ save = true } = {}) {
   map.getSource("routes")?.setData(routesGeoJson());
   view3d?.setRoutes(routesOnGrid());
+  flyover?.refresh();
   renderRouteList();
   if (save) saveState();
 }
@@ -2445,6 +2449,38 @@ function fitAreaToRoute(r) {
   const area = normalise({ west: b.west - mx, east: b.east + mx, south: b.south - my, north: b.north + my });
   setArea(area);
   map.fitBounds([[area.west, area.south], [area.east, area.north]], { padding: 40, duration: 600 });
+}
+// Following a route: the player over the scene, and its video (flyover.js).
+flyover = createFlyover({
+  app,
+  getRoute: (id) => routes.find((r) => r.id === id),
+  getView: () => view3d,
+  hasArea: () => !!(ui.area ?? pendingArea),
+  // The land, once what's drawn is the area that's picked.
+  getGrid: () => (ui.result && ui.area && last3DArea === areaKey(ui.area) ? ui.result.grid : null),
+  getAreaKey: () => (ui.area ? areaKey(ui.area) : null),
+  toGrid: (lon, lat) => {
+    const { grid } = ui.result;
+    return [lonToX(lon) * grid.scale - grid.px0 - 0.5, latToY(lat) * grid.scale - grid.py0 - 0.5];
+  },
+  heightAt: (lon, lat) => {
+    const e = sampleGrid(ui.result.grid, ui.result.grid.values, lon, lat);
+    return Number.isFinite(e) ? e : null;
+  },
+  isInside: (r) => !!ui.area && inside(routeBounds(r.segments), ui.area),
+  fitArea: (r) => fitAreaToRoute(r),
+  save: () => saveState(),
+  setStatus: (text, state) => setStatus(text, state),
+  fileName: (r) => (r.name || "Route").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/^[.\s-]+|[.\s-]+$/g, "") || "Route",
+});
+function followRoute(r) {
+  if (!r.visible) { r.visible = true; routesChanged(); }
+  if (phoneMQ.matches) { $("#sheet-close").click(); setAreaMode(false); }
+  closeMenus();
+  setCameraPanel(false);
+  setFramePanel(false);
+  if (ui.tool === "pin") setTool("pan");
+  flyover.open(r);
 }
 const inside = (b, a) => b.west >= a.west && b.east <= a.east && b.south >= a.south && b.north <= a.north;
 async function importRouteFiles(files) {
@@ -2508,6 +2544,7 @@ function renderRouteList() {
       <div class="pin-row-main">
         <button type="button" class="route-swatch" aria-label="Route style" aria-expanded="${open}" style="--swatch:${r.colour}"><i class="${r.dashed ? "is-dashed" : ""}"></i></button>
         <input class="pin-label route-name" type="text" spellcheck="false" aria-label="Route name" placeholder="Route" />
+        <button type="button" class="pin-go route-fly" aria-label="Follow route in 3D" data-tip="Follow route in 3D"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z" /></svg></button>
         <button type="button" class="pin-go route-visible" aria-pressed="${!r.visible}" aria-label="${r.visible ? "Hide route" : "Show route"}" data-tip="${r.visible ? "Hide route" : "Show route"}">${r.visible ? EYE_ICON : EYE_OFF_ICON}</button>
         <button type="button" class="pin-remove route-remove" aria-label="Remove route" data-tip="Remove route"><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg></button>
       </div>
@@ -2536,6 +2573,7 @@ routeList.addEventListener("input", (e) => {
   const r = routeFromEvent(e);
   if (!r || !e.target.matches(".route-name")) return;
   r.name = e.target.value;
+  flyover.refresh();
   saveState();
 });
 routeList.addEventListener("click", (e) => {
@@ -2543,6 +2581,7 @@ routeList.addEventListener("click", (e) => {
   const t = e.target.closest("button");
   if (!r || !t) return;
   if (t.matches(".route-swatch")) { openRoute = openRoute === r.id ? null : r.id; renderRouteList(); return; }
+  if (t.matches(".route-fly")) { followRoute(r); return; }
   if (t.matches(".route-visible")) r.visible = !r.visible;
   else if (t.matches(".route-remove")) { routes = routes.filter((q) => q !== r); if (openRoute === r.id) openRoute = null; }
   else if (t.dataset.colour) r.colour = t.dataset.colour;
@@ -2906,7 +2945,7 @@ function currentState() {
     area: ui.area ?? pendingArea,
     view: app.dataset.view,
     map: { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() },
-    camera: view3d?.hasData() ? view3d.getView() : savedCamera,
+    camera: flyover?.camera() ?? (view3d?.hasData() ? view3d.getView() : savedCamera),
     pin: placePin?.place ?? null,
     pins,
     routes,
@@ -3171,6 +3210,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   });
 
   function open(entry) {
+    flyover.close();
     const s = structuredClone(entry.state);
     const before = ui.area ?? pendingArea ?? null;
     restoring = true;
