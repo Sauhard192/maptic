@@ -3096,14 +3096,14 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const list = $("#saved-list");
   const emptyBtn = $("#empty3d-saved");
   const set = (open) => {
-    if (open) { setCameraPanel(false); setFramePanel(false); }
+    if (open) { closeMenus(); setCameraPanel(false); setFramePanel(false); }
     panel.hidden = !open;
     btn.setAttribute("aria-expanded", String(open));
     if (open) render();
     else deleted = null;
   };
   btn.addEventListener("click", () => set(panel.hidden));
-  // No area yet (the scene and its buttons are hidden): the empty screen offers them.
+  // No area yet: the empty screen offers them too.
   emptyBtn.addEventListener("click", () => set(panel.hidden));
   const syncEmpty = () => { emptyBtn.hidden = !compositions.list().length; };
   syncEmpty();
@@ -3364,7 +3364,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   syncExport();
 
   // Popovers in the 3D corner close the sheet (they open above the bar too).
-  for (const id of ["#camera-btn", "#frame-btn", "#pin-add"]) $(id).addEventListener("click", () => { if (phone.matches) setSheet("closed"); });
+  for (const id of ["#camera-btn", "#frame-btn", "#pin-add", "#saved-btn"]) $(id).addEventListener("click", () => { if (phone.matches) setSheet("closed"); });
   // Adding a pin from the Places sheet: tap the land in the scene.
 
   // The bar's height, for sheets that sit above it.
