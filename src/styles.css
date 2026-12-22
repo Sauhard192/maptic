@@ -2251,7 +2251,6 @@ body.is-dropping::after {
 .flyover-toggle input:checked + span { border-color: var(--brand-500); background: var(--surface-nav-selected); color: var(--text-nav-selected); }
 .flyover-toggle input:focus-visible + span { outline: 2px solid var(--border-focus, var(--brand-500)); outline-offset: 1px; }
 .flyover-options [hidden], .flyover-scene[hidden] { display: none; }
-#flyover-export { flex: none; }
 @media (pointer: coarse) { .flyover-toggle span { min-height: 44px; } }
 
 /* While following a route the scene is the video's frame: flyover.js sizes
@@ -2298,7 +2297,6 @@ body.is-dropping::after {
 @media (min-width: 761px) {
   .flyover-controls { flex-wrap: wrap; gap: var(--space-2); }
   .flyover-options { display: contents; }
-  #flyover-export { margin-left: auto; }
 }
 
 /* Phones: Flyover's timeline and Video sheet. */

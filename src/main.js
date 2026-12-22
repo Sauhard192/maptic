@@ -918,7 +918,7 @@ function rebuild() {
   setStatus(levels.length ? "Contours ready" : "Area is flat at this spacing", "ready");
   // Once there's something to keep: where exporting lives.
   if (levels.length) setTimeout(() => {
-    if (ui.area && !(phoneMQ.matches && flyover?.shown)) tips.show("export", "Export it as SVG or PNG when it looks right", $("#export-btn"));
+    if (ui.area && !flyover?.shown) tips.show("export", "Export it as SVG or PNG when it looks right", $("#export-btn"));
   }, 2500);
 }
 
@@ -3500,12 +3500,14 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   // Export, in the top bar: a picture in Poster, the video in Flyover. First
   // in line (capture), so the picture's menu doesn't open for a video.
   exportBtn.addEventListener("click", (e) => {
-    if (!phone.matches) return;
-    setSheet("closed");
-    setAreaMode(false);
+    if (phone.matches) {
+      setSheet("closed");
+      setAreaMode(false);
+    }
     if (!flyover?.shown) return;
     e.stopImmediatePropagation();
-    if (flyover.active) $("#flyover-export").click();
+    closeMenus();
+    if (flyover.active) flyover.exportVideo();
     else setStatus("Add a route first, then export its video", "error");
   }, { capture: true });
 

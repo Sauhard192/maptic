@@ -372,6 +372,7 @@ export function createFlyover(host) {
     panel.hidden = !shown;
     $("#mode-poster").setAttribute("aria-pressed", String(!shown));
     $("#mode-flyover").setAttribute("aria-pressed", String(shown));
+    $("#export-label").textContent = shown ? "Export video" : "Export image"; // one button, for the mode you're in
     if (!shown) return;
     const routes = host.getRoutes();
     $("#video-empty").hidden = routes.length > 0;
@@ -757,7 +758,6 @@ export function createFlyover(host) {
       if (id != null && line) seek(resume);
     }
   }
-  $("#flyover-export").addEventListener("click", exportVideo);
   const stop = () => {
     if (exporting) { stopped = true; note.textContent = "Stopping…"; }
     else dialog.close();
@@ -772,6 +772,7 @@ export function createFlyover(host) {
   return {
     show,
     fit,
+    exportVideo,
     pause,
     /** In Flyover mode? */
     get shown() { return shown; },
