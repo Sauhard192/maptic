@@ -1,16 +1,20 @@
-// Route flyover: the camera follows a route across the land, with a player
-// over the scene, and the same flight exports as a video.
+// Route video: the camera follows a route across the land and ends on a
+// graphic of the route with its numbers. The sidebar holds its settings, a
+// player sits under the scene, and the same frames export as a video.
 //
 // Each route keeps its own setup in route.fly, so it's saved, undone and
 // stored in compositions with the route:
-//   { start, end (0…1 along it), reverse, camera, length (s), stats }
+//   { start, end (0…1 along it), reverse, camera, length (s, all of it), stats, ending }
 import { download } from "./export.js";
+import { mapArt } from "./map-art.js";
+import { cardLength, drawCard, routeShape, CARD_COVERS } from "./route-card.js";
+import { createSelect } from "./ui.js";
 
 const FPS = 30;
 const SHORT_SIDE = 1080; // video px on its shorter side
 const STEPS = 400; // profile samples along the route
 const MIN_SECTION = 0.02;
-export const FLY_DEFAULTS = { start: 0, end: 1, reverse: false, camera: "chase", length: 30, stats: true };
+export const FLY_DEFAULTS = { start: 0, end: 1, reverse: false, camera: "chase", length: 30, stats: true, ending: true };
 
 const $ = (q) => document.querySelector(q);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -24,7 +28,8 @@ function distance([lon0, lat0], [lon1, lat1]) {
 }
 
 /**
- * app: the page's root. getRoute(id), getView() → the 3D view or null,
+ * app: the page's root. getRoutes(), getRoute(id), show(route), addRoute(),
+ * onLayout() after the page's columns change, getView() → the 3D view or null,
  * getGrid() → the loaded elevation or null, toGrid(lon, lat) → [gx, gy],
  * heightAt(lon, lat) → metres, hasArea(), getAreaKey(), isInside(route), fitArea(route), save(),
  * setStatus(text, state), fileName(route).
@@ -37,6 +42,15 @@ export function createFlyover(host) {
   const playBtn = $("#flyover-play");
   const handles = Object.fromEntries([...track.querySelectorAll("[data-handle]")].map((b) => [b.dataset.handle, b]));
 
+  const panel = $("#video-panel");
+  const openBtn = $("#video-btn");
+  const endingCanvas = $("#flyover-ending");
+  const phone = matchMedia("(max-width: 760px)");
+  $(".video-empty-art").innerHTML = mapArt({ compact: true });
+
+  let shown = false; // the video section is open
+  let sheet = false; // phones: its settings sheet is up
+  let routeCount = 0;
   let id = null; // the route being followed
   let home = null; // the camera from before, put back on close
   let homeArea = null; // the area it belongs to
@@ -48,6 +62,9 @@ export function createFlyover(host) {
 
   const route = () => (id == null ? null : host.getRoute(id));
   const setup = (r = route()) => ({ ...FLY_DEFAULTS, ...r?.fly });
+  // The flight, then the closing graphic, share the video's length.
+  const endingLength = (f = setup()) => (f.ending ? cardLength(f.length) : 0);
+  const flightLength = (f = setup()) => f.length - endingLength(f);
   function change(next) {
     const r = route();
     if (!r) return;
@@ -80,7 +97,7 @@ export function createFlyover(host) {
       const mix = (key) => points[j][key] + (points[j + 1][key] - points[j][key]) * k;
       heights.push(own ? mix("ele") : (host.heightAt(mix("lon"), mix("lat")) ?? heights.at(-1) ?? 0));
     }
-    return { points: points.map((p) => [p.gx, p.gy]), length, heights };
+    return { points: points.map((p) => [p.gx, p.gy]), at, length, heights };
   }
   const heightOf = (p) => {
     const f = clamp(p, 0, 1) * STEPS;
@@ -110,6 +127,27 @@ export function createFlyover(host) {
     return `${((along * section) / 1000).toFixed(digits)} km · ${metres(heightOf(p))} · ↑ ${metres(climbTo(p, f))}`;
   }
 
+  // What the closing graphic shows, for the section being flown.
+  function card() {
+    const r = route();
+    const f = setup(r);
+    const { ink, halo } = host.getView().getInk();
+    const distance = (f.end - f.start) * line.length;
+    const from = Math.round(f.start * STEPS);
+    const to = Math.round(f.end * STEPS);
+    return {
+      shape: routeShape(line.points, line.at, f.start, f.end, f.reverse),
+      colour: r.colour,
+      name: r.name || "Route",
+      distance,
+      digits: distance < 10000 ? 2 : 1,
+      climb: climbTo(f.reverse ? f.start : f.end, f),
+      top: Math.max(...line.heights.slice(from, to + 1)),
+      ink,
+      background: halo,
+    };
+  }
+
   /* ---------- Drawing the player ---------- */
   function drawProfile() {
     const lo = Math.min(...line.heights);
@@ -121,12 +159,15 @@ export function createFlyover(host) {
     const r = route();
     if (!r) return;
     const f = setup(r);
-    $("#flyover-name").textContent = r.name || "Route";
-    for (const group of el.querySelectorAll(".choices[data-fly]")) {
+    for (const group of panel.querySelectorAll(".choices[data-fly]")) {
       for (const b of group.children) b.setAttribute("aria-pressed", String(b.dataset.value === String(f[group.dataset.fly])));
     }
-    for (const input of el.querySelectorAll("input[data-fly]")) input.checked = f[input.dataset.fly];
+    for (const input of panel.querySelectorAll("input[data-fly]")) input.checked = f[input.dataset.fly];
+    for (const b of panel.querySelectorAll("[data-fly-reset]")) b.hidden = b.dataset.flyReset.split(" ").every((k) => f[k] === FLY_DEFAULTS[k]);
+    $("#video-show-ending").disabled = !f.ending;
     if (!line) return;
+    const section = (f.end - f.start) * line.length;
+    $("#video-section").textContent = `${(section / 1000).toFixed(section < 10000 ? 2 : 1)} km · ↑ ${metres(climbTo(f.reverse ? f.start : f.end, f))}`;
     track.style.setProperty("--start", f.start);
     track.style.setProperty("--end", f.end);
     for (const k of ["start", "end"]) {
@@ -153,10 +194,44 @@ export function createFlyover(host) {
 
   /* ---------- Playing ---------- */
   function seek(t) {
-    time = clamp(t, 0, setup().length);
-    along = host.getView()?.flyAt(time) ?? 0;
+    const f = setup();
+    time = clamp(t, 0, f.length);
+    const flight = flightLength(f);
+    along = host.getView()?.flyAt(Math.min(time, flight)) ?? 0;
     syncTime();
+    showEnding(f.ending && time > flight ? time - flight : 0);
   }
+  // The closing graphic, t seconds in, over the scene; 0 takes it away.
+  let endingAt = 0;
+  let endingCard = null; // worked out once, as it starts
+  function showEnding(t) {
+    if (!t || !line) {
+      if (!endingAt) return;
+      endingAt = 0;
+      endingCard = null;
+      endingCanvas.hidden = true;
+      delete app.dataset.videoEnding;
+      return;
+    }
+    if (!endingAt) {
+      endingCanvas.hidden = false;
+      app.dataset.videoEnding = "on";
+    }
+    endingAt = t;
+    endingCard ??= card();
+    const W = endingCanvas.clientWidth;
+    const H = endingCanvas.clientHeight;
+    if (!W || !H) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(W * dpr);
+    const h = Math.round(H * dpr);
+    if (endingCanvas.width !== w || endingCanvas.height !== h) Object.assign(endingCanvas, { width: w, height: h });
+    const ctx = endingCanvas.getContext("2d");
+    ctx.setTransform(w / W, 0, 0, h / H, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    drawCard(ctx, W, H, t, endingCard, { bottom: el.offsetHeight + 12 }); // clear of the player
+  }
+  new ResizeObserver(() => { if (endingAt) showEnding(endingAt); }).observe(endingCanvas);
   function setPlaying(on) {
     playing = on;
     playBtn.dataset.playing = String(on);
@@ -188,59 +263,116 @@ export function createFlyover(host) {
     const r = route();
     const view = host.getView();
     const f = setup(r);
+    endingCard = null;
     return view.setFlight({
       id: r.id, colour: r.colour, width: r.width, points: line.points,
-      from: f.start, to: f.end, reverse: f.reverse, style: f.camera, duration: f.length,
+      from: f.start, to: f.end, reverse: f.reverse, style: f.camera, duration: flightLength(f),
     });
   }
 
   /* ---------- Opening and closing ---------- */
-  function open(r) {
+  const names = []; // the route picker's options, kept in step with the routes
+  const picker = createSelect($("#video-route"), {
+    options: names,
+    value: null,
+    format: (v) => names.find((o) => o.value === v)?.label ?? "Choose a route",
+    onChange: (v) => { const r = host.getRoute(v); if (r) follow(r); },
+  });
+  $("#video-route .select-trigger").setAttribute("aria-label", "Route to follow");
+  function syncPanel() {
+    panel.hidden = !shown || (phone.matches && !sheet);
+    openBtn.setAttribute("aria-pressed", String(shown));
+    $("#flyover-settings").setAttribute("aria-expanded", String(!panel.hidden));
+    if (!shown) return;
+    const routes = host.getRoutes();
+    names.splice(0, names.length, ...routes.map((r) => ({ value: r.id, label: r.name || "Route" })));
+    picker.set(id);
+    $("#video-empty").hidden = routes.length > 0;
+    $("#video-route-group").hidden = !routes.length;
+    for (const part of panel.querySelectorAll("[data-needs-route]")) part.hidden = id == null;
+  }
+  /** Opens the video section, on this route or the likeliest one. */
+  function show(r) {
     if (exporting) return;
-    if (id != null && id !== r.id) close();
+    const wasShown = shown;
+    shown = true;
+    app.dataset.video = "on";
+    const routes = host.getRoutes();
+    routeCount = routes.length;
+    const pick = r ?? routes.find((q) => q.visible) ?? routes[0];
+    sheet = !pick; // phones: with nothing to play, the way to add a route
+    syncPanel();
+    if (!wasShown) host.onLayout();
+    if (pick && (r || id == null)) follow(pick);
+  }
+  /** Closes it, and puts the scene back as it was. */
+  function close() {
+    if (!shown || exporting) return;
+    leave();
+    shown = sheet = false;
+    delete app.dataset.video;
+    syncPanel();
+    host.onLayout();
+  }
+  function follow(r) {
     if (id === r.id) { play(); return; }
+    leave();
+    if (!r.visible) host.show(r);
     id = r.id;
     time = 0;
     along = 0;
     app.dataset.flyover = "on";
+    syncPanel();
     if (!host.isInside(r)) {
       host.fitArea(r); // it starts once the land has loaded (refresh)
       host.setStatus("Area fitted to the route, to follow all of it", "hint");
     } else refresh();
   }
-  function close() {
+  // Stops following; the section stays open.
+  function leave() {
     if (id == null) return;
     pause();
+    showEnding(0);
     id = null;
     line = null;
     delete app.dataset.flyover;
     el.hidden = stats.hidden = true;
     app.style.removeProperty("--flyover-h");
+    syncPanel();
     const view = host.getView();
-    if (!view) return;
-    view.setFlight(null);
-    view.setPreviewInset(0);
-    if (home && homeArea === host.getAreaKey()) view.setView(home);
-    else { view.setCamera({ fov: 30 }); view.resetView(); }
+    if (view) {
+      view.setFlight(null);
+      view.setPreviewInset(0);
+      if (home && homeArea === host.getAreaKey()) view.setView(home);
+      else { view.setCamera({ fov: 30 }); view.resetView(); }
+    }
     home = homeArea = null;
   }
   /** The routes, the area or the land changed: take it in. */
   function refresh() {
-    if (id == null || exporting) return;
+    if (!shown || exporting) return;
+    const routes = host.getRoutes();
+    const added = routes.length > routeCount;
+    const empty = !routeCount;
+    routeCount = routes.length;
+    // The first route, just added: follow it.
+    if (id == null && added && empty) { follow(routes[routes.length - 1]); return; }
+    syncPanel();
+    if (id == null) return;
     const r = route();
-    if (!r || !r.visible || !host.hasArea()) { close(); return; }
+    if (!r || !r.visible || !host.hasArea()) { leave(); return; }
     const view = host.getView();
     const grid = host.getGrid();
     if (!view?.hasData() || !grid) { pause(); return; } // still loading
     line = measure(r, grid);
     if (!line) {
       host.setStatus("The route isn't in this area", "error");
-      close();
+      leave();
       return;
     }
     const first = el.hidden;
     if (first) { home = view.getView(); homeArea = host.getAreaKey(); }
-    if (!plan()) { close(); return; }
+    if (!plan()) { leave(); return; }
     el.hidden = false;
     drawProfile();
     sync();
@@ -258,21 +390,54 @@ export function createFlyover(host) {
 
   /* ---------- Controls ---------- */
   playBtn.addEventListener("click", () => (playing ? pause() : play()));
-  $("#flyover-close").addEventListener("click", close);
-  el.addEventListener("click", (e) => {
+  openBtn.addEventListener("click", () => (shown ? close() : show()));
+  for (const q of ["#flyover-close", "#video-close"]) $(q).addEventListener("click", () => {
+    // On phones the sheet closes first; the player has its own close button.
+    if (q === "#video-close" && phone.matches && id != null) setSheet(false);
+    else close();
+  });
+  $("#video-add-route").addEventListener("click", () => host.addRoute());
+  // Phones: the settings are a sheet over the bottom bar, one sheet at a time.
+  function setSheet(on) {
+    sheet = on;
+    syncPanel();
+  }
+  $("#flyover-settings").addEventListener("click", () => { const on = panel.hidden; host.closeSheets(); setSheet(on); });
+  for (const q of ["#nav-places", "#nav-style", "#nav-export", "#frame-btn"]) $(q).addEventListener("click", () => { if (sheet) setSheet(false); });
+  phone.addEventListener("change", syncPanel);
+
+  // A setting changed: plan again if it moves the camera, and show the result.
+  function apply(next) {
+    const old = setup();
+    const share = time / old.length;
+    change(next);
+    if ("start" in next || "reverse" in next) replan(() => 0);
+    else if ("ending" in next) { if (next.ending) playEnding(); else { pause(); replan(() => setup().length); } }
+    else if ("stats" in next) sync();
+    else replan(() => share * setup().length);
+  }
+  function playEnding() {
+    pause();
+    replan(() => Math.max(0, flightLength() - 0.5)); // from just before it starts
+    play();
+  }
+  $("#video-show-ending").addEventListener("click", playEnding);
+  panel.addEventListener("click", (e) => {
+    if (id == null) return;
+    const reset = e.target.closest("[data-fly-reset]");
+    if (reset) {
+      e.preventDefault(); // inside a switch's label
+      apply(Object.fromEntries(reset.dataset.flyReset.split(" ").map((k) => [k, FLY_DEFAULTS[k]])));
+      return;
+    }
     const b = e.target.closest(".choices[data-fly] [data-value]");
     if (!b) return;
     const key = b.parentElement.dataset.fly;
-    const share = time / setup().length;
-    change({ [key]: key === "length" ? +b.dataset.value : b.dataset.value });
-    replan(() => share * setup().length);
+    apply({ [key]: key === "length" ? +b.dataset.value : b.dataset.value });
   });
-  el.addEventListener("change", (e) => {
+  panel.addEventListener("change", (e) => {
     const key = e.target.dataset?.fly;
-    if (!key) return;
-    change({ [key]: e.target.checked });
-    if (key === "reverse") replan(() => 0);
-    else sync();
+    if (key && id != null) apply({ [key]: e.target.checked });
   });
   function replan(when) {
     if (!line || !plan()) return;
@@ -331,7 +496,9 @@ export function createFlyover(host) {
   // Touching the scene stops the flight, to look around; play picks it up again.
   for (const type of ["pointerdown", "wheel"]) {
     $("#scene3d").addEventListener(type, (e) => {
-      if (playing && !e.target.closest("#flyover, .scene3d-tools")) pause();
+      if (id == null || e.target.closest("#flyover, .scene3d-tools")) return;
+      if (playing) pause();
+      if (endingAt) seek(flightLength()); // back to the land, to look around
     }, { capture: true, passive: true });
   }
   window.addEventListener("keydown", (e) => {
@@ -378,6 +545,8 @@ export function createFlyover(host) {
     const view = host.getView();
     const resume = time;
     const f = setup();
+    const last = card();
+    showEnding(0);
     exporting = true;
     stopped = false;
     result = null;
@@ -399,9 +568,13 @@ export function createFlyover(host) {
           stage.replaceChildren(canvas);
           video = await startVideo(canvas, FPS);
         },
-        overlay(ctx, W, H, progress) {
+        tail: endingLength(f),
+        covered: CARD_COVERS,
+        overlay(ctx, W, H, progress, t) {
           along = progress;
-          if (f.stats) drawStats(ctx, W, H);
+          const ending = t - flightLength(f);
+          if (f.stats && ending < CARD_COVERS) drawStats(ctx, W, H);
+          if (f.ending && ending > 0) drawCard(ctx, W, H, ending, last);
         },
         async frame(i, count) {
           await video.add(i / FPS, 1 / FPS);
@@ -453,7 +626,7 @@ export function createFlyover(host) {
   shareBtn.addEventListener("click", () => { if (result) navigator.share({ files: [result] }).catch(() => {}); });
 
   return {
-    open,
+    show,
     close,
     refresh,
     /** The camera to save: the one from before the flight, while following. */

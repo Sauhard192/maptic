@@ -1293,6 +1293,7 @@ function setMapFolded(folded, save = true) {
   setMapFolded(saved == null ? matchMedia("(max-width: 1024px)").matches : saved === "1", false);
 }
 function setAreaMode(on) {
+  if (on) flyover?.close();
   app.dataset.areaMode = on ? "on" : "off";
   $("#nav-area")?.setAttribute("aria-pressed", String(on));
   closeMenus();
@@ -1303,6 +1304,7 @@ function setAreaMode(on) {
 setAreaMode(false);
 // Brings the map on screen: unfolds it, or opens Area mode on phones.
 function openMap() {
+  flyover?.close(); // the video section has the map's place
   if (phoneMQ.matches) setAreaMode(true);
   else if (app.dataset.map === "folded") setMapFolded(false);
   if (!phoneMQ.matches) tips.onMap();
@@ -1371,7 +1373,7 @@ function setExportAspect(v) {
   saveState();
 }
 // The same choices as small shapes: in the Export menu and in the 3D view's corner.
-const frameGrids = [$("#export-frame-grid"), $("#frame-panel-grid")];
+const frameGrids = [$("#export-frame-grid"), $("#frame-panel-grid"), $("#video-frame-grid")];
 for (const frameGrid of frameGrids) for (const o of ASPECTS) {
   const [a, b] = o.value === "view" ? [0, 0] : o.value.split(":").map(Number);
   const k = a ? 14 / Math.max(a, b) : 0;
@@ -1546,7 +1548,7 @@ function liftPreview() {
 function openSheet() {
   if (!phoneMQ.matches) return null;
   if (app.dataset.sheet === "half") return $(".panel.properties");
-  return [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu"), document.querySelector(".pin-editor.is-docked")].find((el) => el && !el.hidden) ?? null;
+  return [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu"), $("#video-panel"), document.querySelector(".pin-editor.is-docked")].find((el) => el && !el.hidden) ?? null;
 }
 let sceneCover = -1;
 function syncSceneCover() {
@@ -1581,9 +1583,9 @@ frameBtn.addEventListener("click", () => {
 {
   const watch = new MutationObserver(liftPreview);
   watch.observe(app, { attributes: true, attributeFilter: ["data-sheet"] });
-  for (const el of [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu")]) watch.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+  for (const el of [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu"), $("#video-panel")]) watch.observe(el, { attributes: true, attributeFilter: ["hidden"] });
   const sizes = new ResizeObserver(liftPreview);
-  for (const el of [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu"), $(".panel.properties")]) sizes.observe(el);
+  for (const el of [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu"), $("#video-panel"), $(".panel.properties")]) sizes.observe(el);
   phoneMQ.addEventListener("change", liftPreview);
 }
 document.addEventListener("pointerdown", (e) => {
@@ -2453,7 +2455,12 @@ function fitAreaToRoute(r) {
 // Following a route: the player over the scene, and its video (flyover.js).
 flyover = createFlyover({
   app,
+  getRoutes: () => routes,
   getRoute: (id) => routes.find((r) => r.id === id),
+  show: (r) => { r.visible = true; routesChanged(); },
+  addRoute: () => $("#route-upload").click(),
+  onLayout: () => requestAnimationFrame(() => map.resize().redraw()),
+  closeSheets: () => { $("#sheet-close").click(); closeMenus(); setCameraPanel(false); setFramePanel(false); },
   getView: () => view3d,
   hasArea: () => !!(ui.area ?? pendingArea),
   // The land, once what's drawn is the area that's picked.
@@ -2474,13 +2481,12 @@ flyover = createFlyover({
   fileName: (r) => (r.name || "Route").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/^[.\s-]+|[.\s-]+$/g, "") || "Route",
 });
 function followRoute(r) {
-  if (!r.visible) { r.visible = true; routesChanged(); }
   if (phoneMQ.matches) { $("#sheet-close").click(); setAreaMode(false); }
   closeMenus();
   setCameraPanel(false);
   setFramePanel(false);
   if (ui.tool === "pin") setTool("pan");
-  flyover.open(r);
+  flyover.show(r);
 }
 const inside = (b, a) => b.west >= a.west && b.east <= a.east && b.south >= a.south && b.north <= a.north;
 async function importRouteFiles(files) {

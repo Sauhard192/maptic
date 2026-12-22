@@ -2446,9 +2446,11 @@ export function createView3D(container) {
     /**
      * Draws the flight frame by frame at the export frame's shape, `short` px on
      * its shorter side. start(canvas) is called once, then frame(i, count) after
-     * each one is drawn (awaited). overlay(ctx, W, H, progress) draws on top.
+     * each one is drawn (awaited). overlay(ctx, W, H, progress, t) draws on top.
+     * tail: seconds after the flight; the land isn't drawn once it's been
+     * covered (`covered` seconds in), so the overlay must fill the frame.
      */
-    renderFlight({ fps, short, start, frame, overlay }) {
+    renderFlight({ fps, short, start, frame, overlay, tail = 0, covered = Infinity }) {
       if (!flight) throw new Error("There's no route to follow");
       return withFrame(async (W, H) => {
         const ratio = renderer.getPixelRatio();
@@ -2462,15 +2464,18 @@ export function createView3D(container) {
           renderer.setSize(W, H, false);
           await start(out);
           await Promise.all(pins.map((p) => p.img.decode().catch(() => {})));
-          const count = Math.round(flight.duration * fps);
+          const count = Math.round((flight.duration + tail) * fps);
           for (let i = 0; i < count; i++) {
-            const progress = flyAt(i / fps);
-            renderView();
+            const t = i / fps;
+            const progress = flyAt(t); // stays at the finish after the flight
             ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.drawImage(renderer.domElement, 0, 0, out.width, out.height);
+            if (t < flight.duration + covered) {
+              renderView();
+              ctx.drawImage(renderer.domElement, 0, 0, out.width, out.height);
+            }
             ctx.scale(out.width / W, out.height / H);
-            drawMarks(ctx, projectPeaks(W, H), projectPins(W, H));
-            overlay?.(ctx, W, H, progress);
+            if (t < flight.duration + covered) drawMarks(ctx, projectPeaks(W, H), projectPins(W, H));
+            overlay?.(ctx, W, H, progress, t);
             await frame(i, count);
           }
         } finally {

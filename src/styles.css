@@ -1838,7 +1838,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 }
 @media (max-width: 760px) { .nav-tab.is-unavailable { color: var(--neutral-400); } }
 @media (max-width: 760px) {
-  .history-buttons, #help-btn, #saved-btn { display: none; }
+  .history-buttons, #help-btn, #saved-btn, #video-btn { display: none; }
   .more-menu { right: 0; left: auto; min-width: 200px; }
   .more-menu .menu-item { min-height: 44px; justify-content: center; }
   .more-menu .menu-item:disabled { color: var(--neutral-400); }
@@ -1990,6 +1990,7 @@ body.is-dropping::after {
 }
 
 /* Export, in the top bar: what to export first, then its options. */
+.header-actions .video-button { order: 3; }
 .header-actions .saved-wrap { order: 4; }
 .header-actions .export-wrap { order: 5; }
 /* Export: a dialog on wide screens (preview left, options right), a sheet on phones. */
@@ -2088,14 +2089,11 @@ body.is-dropping::after {
 .flyover {
   position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-3); z-index: var(--z-index-raised);
   display: flex; flex-direction: column; gap: var(--space-3);
-  max-width: 680px; margin-inline: auto; padding: var(--space-3) var(--space-4);
+  max-width: 680px; margin-inline: auto; padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-card); background: var(--surface-panel); box-shadow: var(--shadow-popover);
   font-size: var(--text-label-size);
 }
 .flyover[hidden], .flyover-stats[hidden] { display: none; }
-.flyover-head { display: flex; align-items: center; gap: var(--space-2); }
-.flyover-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-label-size); font-weight: var(--font-weight-medium); white-space: nowrap; text-overflow: ellipsis; }
-.flyover-export { min-height: var(--control-height-default); font-size: var(--text-label-size); }
 .flyover-timeline { display: flex; align-items: center; gap: var(--space-3); }
 .flyover-time { flex: none; min-width: 68px; color: var(--text-secondary); text-align: right; font-variant-numeric: tabular-nums; }
 #flyover-play .flyover-icon-play { fill: currentColor; }
@@ -2117,9 +2115,6 @@ body.is-dropping::after {
 .flyover-head-mark { left: calc(var(--at, 0) * 100%); }
 .flyover-head-mark::after { content: ""; position: absolute; top: 0; bottom: 0; left: 7px; width: 2px; border-radius: var(--radius-pill); background: var(--text-primary); }
 :is(.flyover-handle, .flyover-head-mark):focus-visible { outline: 2px solid var(--border-focus, var(--brand-500)); outline-offset: 1px; border-radius: var(--radius-small); }
-.flyover-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
-.flyover-options .choices { flex: 1 1 150px; flex-wrap: nowrap; margin: 0; }
-.flyover-options .switch-label { gap: var(--space-2); margin: 0; }
 /* The route's name and numbers, as they'll be in the video. */
 .flyover-stats {
   position: absolute; left: var(--space-4); bottom: calc(var(--flyover-h, 0px) + var(--space-4)); z-index: 2;
@@ -2134,7 +2129,8 @@ body.is-dropping::after {
   .app[data-flyover="on"] .status { bottom: calc(var(--flyover-h, 0px) + var(--space-6)); }
 }
 @media (max-width: 760px) {
-  .flyover { left: var(--space-2); right: var(--space-2); bottom: var(--space-2); padding: var(--space-3); }
+  .flyover { left: var(--space-2); right: var(--space-2); bottom: var(--space-2); padding: var(--space-2) var(--space-3); }
+  .flyover-timeline { gap: var(--space-2); }
   .app[data-flyover="on"] .scene3d-tools { bottom: calc(var(--flyover-h, 0px) + var(--space-3)); }
 }
 @media (pointer: coarse) {
@@ -2158,3 +2154,42 @@ body.is-dropping::after {
 .video-dialog .helper { margin: var(--space-3) 0 var(--space-4); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .video-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .video-actions [hidden] { display: none; }
+
+/* The closing graphic, over the scene (route-card.js draws it). */
+.flyover-ending { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; }
+.flyover-ending[hidden] { display: none; }
+.app[data-video-ending="on"] :is(.export-preview, .flyover-stats) { display: none; }
+
+/* Route video sidebar: on the left, where the map was. */
+.video-panel[hidden], .video-panel [hidden] { display: none; }
+#video-btn[aria-pressed="true"] { background: var(--surface-nav-selected); color: var(--text-nav-selected); }
+.video-panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-3) 0 var(--space-4); }
+.video-panel-head h2 { margin: 0; font-size: 15px; font-weight: var(--font-weight-semibold); }
+.video-group { position: relative; padding: var(--space-4); }
+.video-group ~ .video-group::before { content: ""; position: absolute; top: 0; left: var(--space-4); right: var(--space-4); border-top: var(--border-width-default) solid var(--border-subtle); }
+.video-panel .choices { flex-wrap: nowrap; }
+.video-panel .field > .helper { margin: 0; }
+.video-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; color: var(--text-secondary); font-size: var(--text-label-size); }
+.video-empty strong { color: var(--text-primary); font-weight: var(--font-weight-medium); }
+.video-empty .ui-button { margin-top: var(--space-2); }
+.video-foot { position: sticky; bottom: 0; z-index: 1; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--surface-panel); }
+.video-foot .ui-button { width: 100%; }
+@media (min-width: 761px) {
+  .app[data-video="on"] { grid-template-columns: 280px minmax(0, 1fr) 328px; }
+  .app[data-video="on"] :is(#map, .stage-tools, .split-handle, .area-tip, .map-strip, .scene-area-btn) { display: none !important; }
+  .app[data-video="on"] .stage > :is(.scene3d, .stage-empty) { left: 0; }
+  .app[data-video="on"] .stage > :is(.status, .stage-hint, .loader) { left: 50%; }
+}
+/* Tablets: room for one sidebar beside the scene. */
+@media (min-width: 761px) and (max-width: 1024px) {
+  .app[data-video="on"] { grid-template-columns: 280px minmax(0, 1fr); }
+  .app[data-video="on"] .panel.properties { display: none; }
+}
+@media (max-width: 760px) {
+  .video-panel {
+    position: fixed; left: 0; right: 0; bottom: var(--nav-h); z-index: 10; max-height: 50dvh;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0; box-shadow: 0 -10px 30px rgb(16 19 24 / 0.14);
+    animation: sheet-up 0.26s var(--ease-enter);
+  }
+  .app:has(#video-panel:not([hidden])) .rail { border-radius: 0; }
+}
