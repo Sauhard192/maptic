@@ -205,6 +205,7 @@ export function createView3D(container) {
   let visible = false;
   let frame = 0;
   let surface = null;
+  let surfaceOf = null; // the land it was made from: { values, W, H, min, cellMetres }
   let lines = null;
   let lineSets = [];
   let ditherMesh = null;
@@ -752,12 +753,18 @@ export function createView3D(container) {
       ditherMesh.geometry.dispose();
       ditherMesh = null;
     }
-    for (const obj of [surface, lines, indexLines]) {
+    for (const obj of [lines, indexLines]) {
       if (!obj) continue;
       terrain.remove(obj);
       obj.geometry.dispose();
     }
-    surface = lines = indexLines = null;
+    lines = indexLines = null;
+  }
+  function clearSurface() {
+    if (!surface) return;
+    terrain.remove(surface);
+    surface.geometry.dispose();
+    surface = surfaceOf = null;
   }
 
   /* ---------- Routes ----------
@@ -1291,7 +1298,7 @@ export function createView3D(container) {
     invalidate();
     dirty = false;
     clear();
-    if (!data) return;
+    if (!data) return clearSurface();
     const { grid, values, levels, cellMetres } = data;
     const { W, H } = grid;
     const s = SIZE / Math.max(W, H);
@@ -1303,6 +1310,9 @@ export function createView3D(container) {
     extent = { x: (W * s) / 2, z: (H * s) / 2 };
     toScene = { X, Z, Y, s, W, H, values };
     const space = { W, H, values, X, Y, Z };
+    // New lines on the same land (spacing, colour, line style) keep its surface.
+    const land = { values, W, H, min: grid.min, cellMetres };
+    if (opts.lineStyle === "dither" || (surfaceOf && Object.keys(land).some((k) => land[k] !== surfaceOf[k]))) clearSurface();
 
     if (opts.lineStyle === "dither") {
       lineSets = [];
@@ -1355,18 +1365,20 @@ export function createView3D(container) {
       indexLines = makeLines(sets.index, indexMat);
       lineSets = [{ ...sets.normal, mat: lineMat }, { ...sets.index, mat: indexMat }];
     }
-    addSurface(space);
+    if (!surface) { addSurface(space); surfaceOf = land; }
     buildRoutes();
     applyOptions();
   }
 
-  function applyStyle() {
+  function applyStyle(before, later) {
     lineMat.linewidth = style.width;
     indexMat.linewidth = style.indexWidth;
     updateSurfacePush();
-    // Colours are per vertex (to allow colour by height), so rebuild.
-    if (data) dirty = true;
-    if (visible && dirty) build();
+    invalidate();
+    // Colours are per vertex (to allow colour by height), so those rebuild;
+    // widths don't.
+    if (data && (style.byHeight || before.byHeight || style.color !== before.color)) dirty = true;
+    if (visible && dirty && !later) build();
   }
 
   function applyOptions() {
@@ -2459,9 +2471,11 @@ export function createView3D(container) {
         if (reframe) frameNew();
       }
     },
-    setStyle(next) {
+    /** later: new data follows right away, so leave the drawing to that. */
+    setStyle(next, { later = false } = {}) {
+      const before = style;
       style = { ...style, ...next };
-      applyStyle();
+      applyStyle(before, later);
       for (const fn of lookListeners) fn();
     },
     setOptions(next) {

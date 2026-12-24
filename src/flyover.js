@@ -655,7 +655,6 @@ export function createFlyover(host) {
   const bar = $("#video-bar");
   const cancelBtn = $("#video-cancel");
   const saveBtn = $("#video-save");
-  const shareBtn = $("#video-share");
   let stopped = false;
   let result = null; // the finished File
 
@@ -694,7 +693,7 @@ export function createFlyover(host) {
     $("#video-title").textContent = "Making your video";
     note.textContent = "Starting…";
     cancelBtn.textContent = "Cancel";
-    saveBtn.hidden = shareBtn.hidden = true;
+    saveBtn.hidden = true;
     dialog.showModal();
     let video = null;
     try {
@@ -740,8 +739,6 @@ export function createFlyover(host) {
       note.textContent = `${result.name} · ${(result.size / 1e6).toFixed(1)} MB`;
       cancelBtn.textContent = "Close";
       saveBtn.hidden = false;
-      // Phones: straight to Photos, Instagram and so on.
-      shareBtn.hidden = !(matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [result] }));
       saveBtn.focus();
     } catch (err) {
       await video?.cancel();
@@ -767,7 +764,6 @@ export function createFlyover(host) {
   dialog.addEventListener("keydown", (e) => e.stopPropagation()); // no undo or play behind it
   dialog.addEventListener("close", () => { stage.replaceChildren(); result = null; });
   saveBtn.addEventListener("click", () => { if (result) download(result, result.name); });
-  shareBtn.addEventListener("click", () => { if (result) navigator.share({ files: [result] }).catch(() => {}); });
 
   return {
     show,

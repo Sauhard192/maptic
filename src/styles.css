@@ -1772,6 +1772,8 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   .app[data-area-mode="on"] .topbar { z-index: 12; }
   .app[data-area-mode="on"] :is(.status, .loader) { position: fixed; z-index: 12; bottom: calc(48px + var(--space-3) * 2 + max(var(--space-3), env(safe-area-inset-bottom))); max-width: calc(100% - 144px); }
   .app[data-area-mode="on"] { --nav-h: 0px !important; } /* the pin editor sits at the very bottom */
+  .tip { z-index: 10 !important; } /* over the bars and the mode switch */
+  body:has(.app[data-area-mode="on"]) .tip { z-index: 13 !important; }
   body:has(.app[data-area-mode="on"]) :is(.tip, .pin-editor, .hover-tooltip) { z-index: 13; }
   /* The bottom bar picks the sheet's tab. */
   .panel-tabs { display: none; }

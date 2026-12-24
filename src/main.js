@@ -911,9 +911,9 @@ function rebuild() {
   }
   ui.geojson = { type: "FeatureCollection", features };
   map.getSource("contours")?.setData(ui.geojson);
-  applyContourStyle();
-  sync3D();
-  if (settings.peaks) applyPeaks();
+  applyContourStyle(!!view3d);
+  sync3D({ peaks: !settings.peaks });
+  if (settings.peaks) applyPeaks(); // places them in 3D too
   $("#export-btn").disabled = levels.length === 0;
   setStatus(levels.length ? "Contours ready" : "Area is flat at this spacing", "ready");
   // Once there's something to keep: where exporting lives.
@@ -961,19 +961,20 @@ function activeLineStyle() {
   return settings3d;
 }
 
-function push3DStyle() {
+function push3DStyle(later = false) {
   view3d?.setStyle({
     color: settings3d.color,
     byHeight: settings3d.byHeight,
     colorFor: heightColor,
     width: settings.width,
     indexWidth: settings.indexWidth,
-  });
+  }, { later });
 }
 
-function applyContourStyle() {
+// later: new lines are on their way to the 3D view, which draws once with them.
+function applyContourStyle(later = false) {
   syncSwatches();
-  push3DStyle();
+  push3DStyle(later);
   if (!map.getLayer("contour-lines")) return;
   const flat = flatStyle();
   let color = flat.color;
@@ -1076,6 +1077,9 @@ const intervalSelect = createSelect($("#interval-select"), {
   },
   disabledReason: (v) => (tooFine(v) ? "Too fine here" : ""),
   onChange: (v) => {
+    const drawn = effectiveInterval();
+    // Custom starts from the spacing on screen, so nothing redraws until you type one.
+    if (v === "custom" && drawn) settings.customInterval = drawn;
     settings.interval = v;
     $("#custom-interval").hidden = v !== "custom";
     if (v === "custom") {
@@ -1083,7 +1087,8 @@ const intervalSelect = createSelect($("#interval-select"), {
       intervalInput.focus();
       intervalInput.select();
     }
-    rebuild();
+    if (ui.result && effectiveInterval() === drawn) intervalSelect.refresh();
+    else rebuild();
   },
 });
 
@@ -1219,7 +1224,7 @@ const SLIDER_STEPS = {
 const stepIndex = (steps, v) => steps.reduce((best, s, i) => (Math.abs(s - v) < Math.abs(steps[best] - v) ? i : best), 0);
 const formatMetres = (m) => (m >= 1000 ? `${+(m / 1000).toFixed(1)} km` : `${m} m`);
 let last3DArea = null; // the area the 3D camera was last framed on
-function sync3D() {
+function sync3D({ peaks = true } = {}) {
   if (!view3d) return;
   const key = ui.result && ui.area ? areaKey(ui.area) : null;
   const newArea = key !== null && key !== last3DArea;
@@ -1232,7 +1237,7 @@ function sync3D() {
     { newArea, camera: newArea ? savedCamera : null },
   );
   if (newArea) savedCamera = null;
-  push3DPeaks();
+  if (peaks) push3DPeaks();
 }
 
 function update3DEmpty() {
