@@ -1233,27 +1233,21 @@ const saved = {
   },
 };
 const picker = createColourPicker({ saved });
-// A colour in the panel: a chip that opens the picker, its hex value to type
-// over, and save or remove for colours that aren't presets. Returns its sync.
+// A colour in the panel: its chip and hex value, which open the picker, and
+// save or remove for colours that aren't presets. Returns its sync.
 function colourField(el, target) {
-  const [chip, hex, keep] = el.children;
+  const [open, keep] = el.children;
   const now = () => toHex(target.get().colour);
-  chip.addEventListener("click", () => picker.open(chip, target));
-  hex.addEventListener("focus", () => { if (hex.readOnly) { hex.blur(); picker.open(chip, target); } else hex.select(); });
-  hex.addEventListener("keydown", (e) => { if (e.key === "Enter") hex.blur(); });
-  hex.addEventListener("change", () => {
-    const c = toHex(hex.value);
-    if (c) target.pick(c);
-    else sync(true); // not a colour: back to the one in use
-  });
+  open.addEventListener("click", () => picker.open(open, target));
   keep.addEventListener("click", () => saved.toggle(now()));
-  function sync(force = false) {
+  function sync() {
     const c = now();
     const { byHeight } = target.get();
-    chip.classList.toggle("is-ramp", !!byHeight);
-    chip.style.setProperty("--swatch", c);
-    hex.readOnly = !!byHeight;
-    if (force === true || document.activeElement !== hex) hex.value = byHeight ? "Gradient" : c.slice(1).toUpperCase();
+    const text = byHeight ? "Gradient" : c.slice(1).toUpperCase();
+    open.classList.toggle("is-ramp", !!byHeight);
+    open.style.setProperty("--swatch", c);
+    open.lastElementChild.textContent = text;
+    open.setAttribute("aria-label", `${open.dataset.name}: ${text}. Open the colour picker`);
     const kept = saved.has(c);
     keep.hidden = !!byHeight || (!kept && (saved.full() || target.presets.some((p) => p.colour === c)));
     keep.innerHTML = kept ? REMOVE_ICON : SAVE_ICON;

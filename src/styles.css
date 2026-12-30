@@ -781,20 +781,22 @@ button:focus-visible, input:focus-visible {
 
 .field > .choices { margin-bottom: 0; }
 
-/* A colour in the panel: chip, hex value, save or remove. */
+/* A colour in the panel: chip and hex value (opens the picker), save or remove. */
 .colour-field {
   display: flex; align-items: center; min-height: var(--control-height-default); padding: 0 2px 0 var(--space-1);
   border-radius: var(--radius-control); background: var(--surface-control);
 }
-.colour-field:focus-within { box-shadow: inset 0 0 0 var(--border-width-default) var(--border-focus); }
-.colour-chip { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
-.colour-chip i { width: 18px; height: 18px; border-radius: var(--radius-small); background: var(--swatch); box-shadow: inset 0 0 0 1px var(--alpha-shadow-strong); }
-.colour-chip.is-ramp i, .cp-height i { background: linear-gradient(90deg, #0b47ad, #1c7a4c 40%, #b5700a 70%, #6e1520); }
-.colour-hex {
-  flex: 1; min-width: 0; height: var(--control-height-default); padding: 0 var(--space-2); border: 0; background: none; outline: none;
-  color: var(--text-primary); font: inherit; font-size: var(--text-label-size); font-variant-numeric: tabular-nums;
+.colour-field:hover, .colour-field:has([aria-expanded="true"]) { background: var(--surface-control-hover, var(--neutral-200)); }
+.colour-open {
+  display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; height: var(--control-height-default); padding: 0 var(--space-1);
+  border: 0; border-radius: var(--radius-control); background: none; color: var(--text-primary); font: inherit; font-size: var(--text-label-size);
+  font-variant-numeric: tabular-nums; text-align: left; cursor: pointer;
 }
-.colour-hex:read-only { cursor: pointer; }
+.colour-open i { flex: none; width: 18px; height: 18px; border-radius: var(--radius-small); background: var(--swatch); box-shadow: inset 0 0 0 1px var(--alpha-shadow-strong); }
+.colour-open.is-ramp i, .cp-height i { background: linear-gradient(90deg, #0b47ad, #1c7a4c 40%, #b5700a 70%, #6e1520); }
+/* Typing a value: a quiet edge on the whole field, as in search. */
+.colour-picker .cp-fields:focus-within { background: var(--surface-panel); box-shadow: inset 0 0 0 1px var(--border-default); }
+.cp-fields input:focus-visible { outline: none; }
 .cp-icon {
   display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0;
   border-radius: var(--radius-small); background: none; color: var(--text-secondary); cursor: pointer;
@@ -842,7 +844,6 @@ button:focus-visible, input:focus-visible {
 .cp-format, .cp-fields { height: var(--control-height-default); border: 0; border-radius: var(--radius-control); background: var(--surface-control); color: inherit; font: inherit; }
 .cp-format { flex: none; width: 60px; padding: 0 var(--space-1); cursor: pointer; }
 .cp-fields { display: flex; flex: 1; min-width: 0; overflow: hidden; }
-.cp-fields:focus-within { box-shadow: inset 0 0 0 1px var(--border-focus); }
 .cp-fields input { flex: 1; width: 0; min-width: 0; padding: 0 var(--space-2); border: 0; background: none; outline: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
 .cp-fields input + input { border-left: 1px solid var(--surface-panel); }
 .cp-section { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin: var(--space-3) 0 var(--space-1); color: var(--text-secondary); }
@@ -852,10 +853,10 @@ button:focus-visible, input:focus-visible {
 .cp-none { margin: 0; color: var(--text-secondary); }
 @media (pointer: coarse) {
   .colour-field { min-height: var(--control-height-touch); }
-  .colour-chip, .cp-icon { width: 40px; height: 40px; }
-  .colour-chip i { width: 28px; height: 28px; }
-  .colour-hex, .cp-format, .cp-fields { height: 40px; }
-  .colour-hex, .cp-format, .cp-fields { font-size: var(--text-input-mobile-size); } /* smaller makes iPhones zoom in */
+  .cp-icon { width: 40px; height: 40px; }
+  .colour-open i { width: 28px; height: 28px; }
+  .colour-open, .cp-format, .cp-fields { height: 40px; }
+  .colour-open, .cp-format, .cp-fields { font-size: var(--text-input-mobile-size); } /* smaller makes iPhones zoom in */
   .cp-format { width: 76px; }
   .cp-hue { height: 20px; }
   .cp-hue::-webkit-slider-thumb { width: 26px; height: 26px; }
