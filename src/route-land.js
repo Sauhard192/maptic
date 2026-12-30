@@ -18,7 +18,7 @@ const inside = (a, b) => a.west >= b.west && a.east <= b.east && a.south >= b.so
 
 /**
  * look: { interval, indexEvery, smoothing, options (the 3D view's), style (its
- * setStyle) }. closing: the 3D view's getClosing(). grid, cellMetres: the
+ * setStyle), boost (the area's, so heights match) }. closing: the 3D view's getClosing(). grid, cellMetres: the
  * area's, which closing is measured in.
  */
 export function createRouteLand(createView3D) {
@@ -114,7 +114,7 @@ export function createRouteLand(createView3D) {
         if (!done) continue;
         open();
         dress(look); // first, so the lines are only built once
-        view.setData({ grid: g, ...value, cellMetres: (cellMetres * grid.scale) / g.scale });
+        view.setData({ grid: g, ...value, cellMetres: (cellMetres * grid.scale) / g.scale, boost: look.boost });
         shown = lines;
         view.build();
         await breath();
@@ -137,7 +137,7 @@ export function createRouteLand(createView3D) {
         const steps = trace(g, look);
         let step = steps.next();
         while (!step.done) step = steps.next();
-        view.setData({ grid: g, ...step.value, cellMetres: cellMetres / f });
+        view.setData({ grid: g, ...step.value, cellMetres: cellMetres / f, boost: look.boost });
         shown = lines;
       }
       const here = ([gx, gy, e]) => [(gx + grid.px0 + 0.5) * f - g.px0 - 0.5, (gy + grid.py0 + 0.5) * f - g.py0 - 0.5, e];
