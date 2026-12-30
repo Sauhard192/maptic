@@ -793,7 +793,6 @@ button:focus-visible, input:focus-visible {
   font-variant-numeric: tabular-nums; text-align: left; cursor: pointer;
 }
 .colour-open i { flex: none; width: 18px; height: 18px; border-radius: var(--radius-small); background: var(--swatch); box-shadow: inset 0 0 0 1px var(--alpha-shadow-strong); }
-.colour-open.is-ramp i, .cp-height i { background: linear-gradient(90deg, #0b47ad, #1c7a4c 40%, #b5700a 70%, #6e1520); }
 /* Typing a value: a quiet edge on the whole field, as in search. */
 .colour-picker .cp-fields:focus-within { background: var(--surface-panel); box-shadow: inset 0 0 0 1px var(--border-default); }
 .cp-fields input:focus-visible { outline: none; }
@@ -807,7 +806,7 @@ button:focus-visible, input:focus-visible {
 
 /* The colour picker: floats beside the panel; drag it by its top. */
 .colour-picker {
-  position: fixed; z-index: 11; width: 240px; max-height: calc(100dvh - 16px); overflow-y: auto; scrollbar-width: none;
+  position: fixed; z-index: 11; width: 248px; max-height: calc(100dvh - 16px); overflow-y: auto; scrollbar-width: none;
   border-radius: var(--radius-panel); background: var(--surface-panel); color: var(--text-primary); box-shadow: var(--shadow-popover);
   font-size: var(--text-label-size); outline: none; user-select: none; -webkit-user-select: none;
 }
@@ -819,10 +818,36 @@ button:focus-visible, input:focus-visible {
 .cp-kind .choice-option { flex: none; width: auto; padding: 0 var(--space-3); white-space: nowrap; }
 .app .hover-tooltip, body > .hover-tooltip { z-index: 14; } /* over the picker */
 .cp-solid { padding: var(--space-3); }
-.cp-height { padding: var(--space-3); color: var(--text-secondary); }
-.cp-height i { display: block; height: 28px; border-radius: var(--radius-control); }
-.cp-range { display: flex; justify-content: space-between; margin-top: var(--space-1); color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.cp-height p { margin: var(--space-2) 0 0; font-size: var(--text-caption-size); line-height: 1.45; }
+/* Gradient: the bar and its stops, then the square for the selected one. */
+.cp-gradient { padding: 36px var(--space-3) 0; }
+.cp-bar { position: relative; height: 24px; margin: 0 9px; touch-action: none; cursor: copy; }
+.cp-bar > i { position: absolute; inset: 0 -9px; border-radius: var(--radius-control); box-shadow: inset 0 0 0 1px var(--alpha-shadow-strong); }
+.cp-stop {
+  position: absolute; bottom: calc(100% - 4px); width: 24px; height: 28px; margin-left: -12px; padding: 0 0 4px; border: 0;
+  display: grid; place-items: center; background: none; cursor: grab; touch-action: none; outline: none;
+}
+.cp-stop:active { cursor: grabbing; }
+.cp-stop i { position: relative; width: 20px; height: 20px; border: 3px solid #fff; border-radius: var(--radius-small); background: var(--swatch); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2), 0 1px 3px rgb(0 0 0 / 0.3); }
+.cp-stop i::after { content: ""; position: absolute; top: calc(100% + 2px); left: 50%; margin-left: -4px; border: 4px solid transparent; border-top-color: #fff; border-bottom: 0; filter: drop-shadow(0 1px 0 rgb(0 0 0 / 0.25)); }
+.cp-stop[aria-pressed="true"] { z-index: 1; }
+.cp-stop[aria-pressed="true"] i { box-shadow: 0 0 0 2px var(--brand-500), 0 1px 3px rgb(0 0 0 / 0.3); }
+.cp-stop:focus-visible i { box-shadow: 0 0 0 2px var(--brand-500), 0 0 0 4px var(--brand-300); }
+.cp-stop.is-leaving { opacity: 0.35; }
+.cp-range { display: flex; justify-content: space-between; margin-top: var(--space-1); font-variant-numeric: tabular-nums; }
+.cp-note { margin: var(--space-1) 0 0; color: var(--text-secondary); font-size: var(--text-caption-size); line-height: 1.4; }
+.cp-stop-list .cp-section { margin-top: var(--space-2); }
+.cp-tools { display: flex; }
+.cp-stops { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--space-1)); }
+.cp-stop-row { display: flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-1); border-radius: var(--radius-control); }
+.cp-stop-row.is-chosen { background: var(--brand-50, #eaf2ff); }
+.cp-stop-row input { flex: none; width: 44px; height: 24px; min-height: 0; padding: 0 6px; border: 0; border-radius: var(--radius-small); background: var(--surface-control); color: inherit; font: inherit; font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
+.cp-stop-row input:focus { background: var(--surface-panel); outline: none; box-shadow: inset 0 0 0 1px var(--border-default); }
+.cp-stop-pick { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 24px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-small); background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
+.cp-stop-pick i { flex: none; width: 16px; height: 16px; border-radius: var(--radius-small); background: var(--swatch); box-shadow: inset 0 0 0 1px var(--alpha-shadow-strong); }
+.cp-stop-pick small { margin-left: auto; color: var(--text-secondary); font-size: var(--text-caption-size); }
+.is-gradient .cp-solid { padding-top: var(--space-2); }
+.is-gradient .cp-area { height: 120px; }
+.cp-swatches [data-gradient] { width: 48px; }
 .cp-area {
   position: relative; height: 176px; border-radius: var(--radius-control); cursor: crosshair; touch-action: none; outline: none;
   background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), var(--cp-hue);
@@ -858,6 +883,14 @@ button:focus-visible, input:focus-visible {
   .colour-open, .cp-format, .cp-fields { height: 40px; }
   .colour-open, .cp-format, .cp-fields { font-size: var(--text-input-mobile-size); } /* smaller makes iPhones zoom in */
   .cp-format { width: 76px; }
+  .cp-stop-row input, .cp-stop-pick { height: 36px; }
+  .cp-stop-row input { width: 60px; font-size: var(--text-input-mobile-size); }
+  .cp-stop-pick i { width: 24px; height: 24px; }
+  .cp-gradient { padding-top: 44px; }
+  .cp-bar { height: 28px; }
+  .cp-stop { width: 40px; height: 40px; margin-left: -20px; }
+  .cp-stop i { width: 26px; height: 26px; }
+  .cp-swatches [data-gradient] { width: 64px !important; }
   .cp-hue { height: 20px; }
   .cp-hue::-webkit-slider-thumb { width: 26px; height: 26px; }
   .cp-dot { width: 24px; height: 24px; margin: -12px 0 0 -12px; }

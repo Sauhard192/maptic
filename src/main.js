@@ -6,6 +6,7 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
+import { GRADIENTS, DEFAULT_GRADIENT, cleanStops, colourAt, gradientCss, gradientKey } from "./gradient.js";
 import { createColourPicker, toHex, SAVE_ICON, REMOVE_ICON } from "./colour-picker.js";
 import { loadElevation, gridToLngLat, sampleGrid, lonToX, latToY, TERRARIUM_URL, xToLon, yToLat } from "./elevation.js";
 import { fetchPeaks, findSummits } from "./peaks.js";
@@ -26,8 +27,6 @@ const DENSE_LEVELS = 250;
 const NICE_INTERVALS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
 const AUTO_TARGET_LEVELS = 25;
 const SMOOTHING_NAMES = ["Off", "Low", "Medium", "High", "Max"];
-// Colour-by-height ramp, low to high (artwork values, not UI tokens).
-const RAMP = ["#0b47ad", "#1c7a4c", "#b5700a", "#6e1520"];
 
 /* ---------- State ---------- */
 // Document state: what the contours are made from.
@@ -1027,15 +1026,8 @@ function rebuild() {
 }
 
 /* ---------- Styling the preview ---------- */
-function rampColor(t) {
-  const x = Math.max(0, Math.min(1, t)) * (RAMP.length - 1);
-  const i = Math.min(RAMP.length - 2, Math.floor(x));
-  const f = x - i;
-  const a = parseInt(RAMP[i].slice(1), 16);
-  const b = parseInt(RAMP[i + 1].slice(1), 16);
-  const ch = (shift) => Math.round(((a >> shift) & 255) * (1 - f) + ((b >> shift) & 255) * f);
-  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
-}
+// The gradient's colour, from 0 (lowest) to 1 (highest).
+const rampColor = (t) => colourAt(settings3d.gradient, t);
 
 function heightRange() {
   const levels = ui.result?.levels ?? [];
@@ -1069,6 +1061,7 @@ function push3DStyle(later = false) {
   view3d?.setStyle({
     color: settings3d.color,
     byHeight: settings3d.byHeight,
+    gradient: gradientKey(settings3d.gradient), // not drawn from; tells one look from another
     colorFor: heightColor,
     width: settings.width,
     indexWidth: settings.indexWidth,
@@ -1085,7 +1078,12 @@ function applyContourStyle(later = false) {
   if (flat.byHeight) {
     const [lo, hi] = heightRange();
     color = ["interpolate", ["linear"], ["get", "elev"]];
-    RAMP.forEach((c, i) => color.push(lo + ((hi - lo) * i) / (RAMP.length - 1), c));
+    let last = -Infinity;
+    for (const { at, colour } of settings3d.gradient) {
+      // The map wants each stop above the one before, even for a hard edge.
+      last = Math.max(lo + (hi - lo) * at, last + (hi - lo) * 1e-5);
+      color.push(last, colour);
+    }
   }
   map.setPaintProperty("contour-lines", "line-color", color);
   map.setPaintProperty("contour-lines", "line-width", ["case", ["get", "index"], settings.indexWidth, settings.width]);
@@ -1213,45 +1211,51 @@ const indexSelect = createSelect($("#index-select"), {
   },
 });
 
-// Colours of your own, kept for next time: one list for every colour.
-const COLOURS_KEY = "maptic:colours";
-const MAX_COLOURS = 24;
-let savedColours = [];
-try {
-  const kept = JSON.parse(localStorage.getItem(COLOURS_KEY) || "[]");
-  if (Array.isArray(kept)) savedColours = kept.map((c) => toHex(c)).filter(Boolean).slice(0, MAX_COLOURS);
-} catch {}
+// Colours and gradients of your own, kept for next time: one list of each,
+// offered wherever a colour is picked.
 const colourFields = []; // each field's sync
-const saved = {
-  list: () => savedColours,
-  has: (c) => savedColours.includes(c),
-  full: () => savedColours.length >= MAX_COLOURS,
-  toggle(c) {
-    savedColours = saved.has(c) ? savedColours.filter((x) => x !== c) : [...savedColours, c];
-    try { localStorage.setItem(COLOURS_KEY, JSON.stringify(savedColours)); } catch {}
-    for (const sync of colourFields) sync();
-  },
-};
-const picker = createColourPicker({ saved });
+function savedList(key, max, clean, id) {
+  let list = [];
+  try {
+    const kept = JSON.parse(localStorage.getItem(key) || "[]");
+    if (Array.isArray(kept)) list = kept.map((v) => clean(v)).filter(Boolean).slice(0, max);
+  } catch {}
+  const has = (v) => list.some((x) => id(x) === id(v));
+  return {
+    list: () => list,
+    has,
+    full: () => list.length >= max,
+    toggle(v) {
+      list = has(v) ? list.filter((x) => id(x) !== id(v)) : [...list, v];
+      try { localStorage.setItem(key, JSON.stringify(list)); } catch {}
+      for (const sync of colourFields) sync();
+    },
+  };
+}
+const saved = savedList("maptic:colours", 24, toHex, (c) => c);
+const savedGradients = savedList("maptic:gradients", 24, cleanStops, gradientKey);
+const picker = createColourPicker({ saved, savedGradients });
 // A colour in the panel: its chip and hex value, which open the picker, and
 // save or remove for colours that aren't presets. Returns its sync.
 function colourField(el, target) {
   const [open, keep] = el.children;
   const now = () => toHex(target.get().colour);
   open.addEventListener("click", () => picker.open(open, target));
-  keep.addEventListener("click", () => saved.toggle(now()));
+  keep.addEventListener("click", () => { const { byHeight, gradient } = target.get(); if (byHeight) savedGradients.toggle(gradient); else saved.toggle(now()); });
   function sync() {
     const c = now();
-    const { byHeight } = target.get();
+    const { byHeight, gradient } = target.get();
     const text = byHeight ? "Gradient" : c.slice(1).toUpperCase();
-    open.classList.toggle("is-ramp", !!byHeight);
-    open.style.setProperty("--swatch", c);
+    open.style.setProperty("--swatch", byHeight ? gradientCss(gradient) : c);
     open.lastElementChild.textContent = text;
     open.setAttribute("aria-label", `${open.dataset.name}: ${text}. Open the colour picker`);
-    const kept = saved.has(c);
-    keep.hidden = !!byHeight || (!kept && (saved.full() || target.presets.some((p) => p.colour === c)));
+    const kept = byHeight ? savedGradients.has(gradient) : saved.has(c);
+    const preset = byHeight
+      ? target.gradients.some((g) => gradientKey(g.stops) === gradientKey(gradient))
+      : target.presets.some((p) => p.colour === c);
+    keep.hidden = !kept && (preset || (byHeight ? savedGradients : saved).full());
     keep.innerHTML = kept ? REMOVE_ICON : SAVE_ICON;
-    keep.dataset.tip = kept ? "Remove from saved colours" : "Save this colour";
+    keep.dataset.tip = `${kept ? "Remove this saved" : "Save this"} ${byHeight ? "gradient" : "colour"}`;
     keep.setAttribute("aria-label", keep.dataset.tip);
     picker.sync();
   }
@@ -1266,10 +1270,15 @@ const syncSwatches = colourField($("#swatches"), {
     { name: "Topo brown", colour: "#7a3e12" }, { name: "Ink", colour: "#262a32" }, { name: "Blue", colour: "#0b47ad" },
     { name: "Bright blue", colour: "#1f3fe0" }, { name: "Green", colour: "#1c7a4c" }, { name: "White", colour: "#ffffff" },
   ],
-  get: () => ({ colour: activeLineStyle().color, byHeight: activeLineStyle().byHeight }),
-  pick: (color) => { Object.assign(activeLineStyle(), { byHeight: false, color }); applyContourStyle(); },
-  heights: () => (ui.result?.levels.length ? heightRange().map(fmtM) : null),
-  pickByHeight: () => { activeLineStyle().byHeight = true; applyContourStyle(); },
+  gradients: GRADIENTS,
+  get: () => ({ colour: settings3d.color, byHeight: settings3d.byHeight, gradient: settings3d.gradient }),
+  pick: (color) => { Object.assign(settings3d, { byHeight: false, color }); applyContourStyle(); },
+  pickGradient: (gradient) => { Object.assign(settings3d, { byHeight: true, gradient }); applyContourStyle(); },
+  heightAt: (t) => {
+    if (!ui.result?.levels.length) return null;
+    const [lo, hi] = heightRange();
+    return fmtM(lo + (hi - lo) * t);
+  },
 });
 
 let rebuildTimer;
@@ -1332,6 +1341,7 @@ const settings3d = {
   spin: false,
   color: "#1f3fe0", // line colour in 3D: blue on white by default
   byHeight: false,
+  gradient: DEFAULT_GRADIENT, // for byHeight: see gradient.js
   lineStyle: "contours",
   ridgeSpacing: 100, // metres
   ridgeAngle: 45,
@@ -2535,6 +2545,7 @@ keyedOption(rowOf($("#index-select")), settings, DEFAULTS, "indexEvery", (v) => 
 function setLineColour(style, def) {
   style.byHeight = def.byHeight;
   style.color = def.color;
+  style.gradient = def.gradient;
   applyContourStyle();
 }
 addOption(rowOf($("#swatches")), "line colour", {
@@ -2673,6 +2684,7 @@ flyover = createFlyover({
     style: {
       color: settings3d.color,
       byHeight: settings3d.byHeight,
+      gradient: gradientKey(settings3d.gradient),
       width: settings.width,
       indexWidth: settings.indexWidth,
       // The land around may go past the area's own heights.
@@ -3227,6 +3239,7 @@ function applyDoc(state) {
       if ("color" in saved) style.color = saved.color;
       if ("byHeight" in saved) style.byHeight = saved.byHeight;
     }
+    settings3d.gradient = cleanStops(s3.gradient) ?? DEFAULT_GRADIENT; // older saves have none
     // Every option with a control, through its own handlers.
     for (const o of options) {
       if (!o.key) continue;

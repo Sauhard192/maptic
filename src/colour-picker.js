@@ -1,6 +1,8 @@
 // The colour picker: one floating panel, shared by every colour in the app.
 // A square for saturation and brightness, a hue slider, an eyedropper where
-// the browser has one, exact values, and swatches to pick from.
+// the browser has one, exact values, and swatches to pick from. Lines can take a
+// gradient instead: a bar of stops, where the square edits the selected one.
+import { MAX_STOPS, colourAt, gradientCss, gradientKey } from "./gradient.js";
 
 const HEX = /^#[0-9a-f]{6}$/;
 /** "#abc", "ABC" or "aabbcc" as "#aabbcc", or null. */
@@ -36,15 +38,19 @@ const icon = (d) => `<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"
 export const SAVE_ICON = icon("M12.5 7.5V14L8 11l-4.5 3V3.5A1.5 1.5 0 0 1 5 2h3M12 1.5v4M10 3.5h4");
 export const REMOVE_ICON = icon("M2.5 4.5h11M6 4.5V3a.75.75 0 0 1 .75-.75h2.5A.75.75 0 0 1 10 3v1.5M4 4.5l.6 8.3a1 1 0 0 0 1 .95h4.8a1 1 0 0 0 1-.95l.6-8.3M6.75 7v4M9.25 7v4");
 const CLOSE_ICON = icon("m4 4 8 8M12 4l-8 8");
+const ADD_ICON = icon("M8 3.5v9M3.5 8h9");
+const LESS_ICON = icon("M3.5 8h9");
+const FLIP_ICON = icon("M2.5 5.5h10.5M10.5 3 13 5.5 10.5 8M13.5 10.5H3M5.5 8 3 10.5 5.5 13");
 const DROPPER_ICON = icon("m9 4.5 2.5 2.5M8 5.5 3.5 10 2.75 13.25 6 12.5 10.5 8M9.5 4l1.4-1.4a1.6 1.6 0 0 1 2.5 2.5L12 6.5");
 
 /**
- * saved: { list(), has(hex), toggle(hex), full() }. open(trigger, target) shows
- * the panel for one colour: target is { title, get() -> { colour, byHeight },
- * pick(hex), presets: [{ name, colour }], pickByHeight?,
- * heights? } (heights: the gradient's two ends, as text).
+ * saved, savedGradients: { list(), has(it), toggle(it), full() }, of hexes and
+ * of stops. open(trigger, target) shows the panel for one colour: target is
+ * { title, get() -> { colour, byHeight, gradient }, pick(hex), presets:
+ * [{ name, colour }] } and, where a gradient can be used, pickGradient(stops),
+ * gradients: [{ name, stops }] and heightAt(t) -> text, or null.
  */
-export function createColourPicker({ saved }) {
+export function createColourPicker({ saved, savedGradients }) {
   const el = document.createElement("div");
   el.className = "colour-picker";
   el.setAttribute("role", "dialog");
@@ -59,7 +65,16 @@ export function createColourPicker({ saved }) {
       </div>
       <button type="button" class="cp-icon cp-close" aria-label="Close" data-tip="Close">${CLOSE_ICON}</button>
     </div>
-    <div class="cp-height"><i></i><div class="cp-range"><span></span><span></span></div><p>Lines are coloured by their height: blue in the valleys, through green and amber, to red at the top.</p></div>
+    <div class="cp-gradient">
+      <div class="cp-bar"><i></i></div>
+      <div class="cp-range"><span></span><span></span></div>
+      <p class="cp-note">Lines are coloured by their height, from lowest to highest.</p>
+      <div class="cp-stop-list"><div class="cp-section"><span>Stops</span><span class="cp-tools">
+        <button type="button" class="cp-icon cp-flip" aria-label="Flip the gradient" data-tip="Flip the gradient">${FLIP_ICON}</button>
+        <button type="button" class="cp-icon cp-add" aria-label="Add a stop" data-tip="Add a stop">${ADD_ICON}</button>
+      </span></div>
+      <div class="cp-stops"></div></div>
+    </div>
     <div class="cp-solid">
       <div class="cp-area" tabindex="0" role="slider" aria-label="Saturation and brightness"><i class="cp-dot"></i></div>
       <div class="cp-row">
@@ -70,11 +85,12 @@ export function createColourPicker({ saved }) {
         <select class="cp-format" aria-label="Colour format"><option value="hex">Hex</option><option value="rgb">RGB</option><option value="hsl">HSL</option></select>
         <div class="cp-fields"></div>
       </div>
+      <div class="cp-own"><div class="cp-section"><span>Saved colours</span></div><div class="cp-swatches"></div></div>
       <div class="cp-section"><span>Presets</span></div>
       <div class="cp-swatches cp-presets"></div>
       <div class="cp-section"><span>Saved</span><button type="button" class="cp-icon cp-save"></button></div>
       <div class="cp-swatches cp-saved"></div>
-      <p class="cp-none">Save a colour to use it again anywhere.</p>
+      <p class="cp-none"></p>
     </div>`;
   document.querySelector(".app").append(el); // in the app: it needs the bottom bar's height
   const $ = (q) => el.querySelector(q);
@@ -88,14 +104,19 @@ export function createColourPicker({ saved }) {
   let trigger = null;
   let hsv = [0, 0, 0]; // kept apart from the hex: greys and black would lose their hue
   let frame = 0;
+  let stops = null; // the gradient being edited, or null for one colour
+  let chosen = 0; // the stop the square edits
   const hexNow = () => rgbToHex(hsvToRgb(hsv));
 
   // Colours change many times a second while dragging; pass on one a frame.
   function change(next) {
     hsv = next;
+    if (stops) stops = stops.map((s, i) => (i === chosen ? { ...s, colour: hexNow() } : s));
     paint();
-    frame ||= requestAnimationFrame(() => { frame = 0; target?.pick(hexNow()); });
+    send();
   }
+  const give = () => { if (stops) target?.pickGradient(stops); else target?.pick(hexNow()); };
+  function send() { frame ||= requestAnimationFrame(() => { frame = 0; give(); }); }
 
   /* ---------- Drawing ---------- */
   const VALUES = {
@@ -123,12 +144,16 @@ export function createColourPicker({ saved }) {
     const values = VALUES[format.value].read();
     [...fields.children].forEach((input, i) => { if (input !== document.activeElement) input.value = values[i]; });
     for (const b of el.querySelectorAll(".cp-swatches [data-colour]")) b.setAttribute("aria-pressed", String(b.dataset.colour === hex));
-    const kept = saved.has(hex);
+    if (stops) paintStops();
+    const kept = stops ? savedGradients.has(stops) : saved.has(hex);
+    const what = stops ? "gradient" : "colour";
     const btn = $(".cp-save");
     if (btn.dataset.kept !== String(kept)) { btn.dataset.kept = String(kept); btn.innerHTML = kept ? REMOVE_ICON : SAVE_ICON; }
-    btn.setAttribute("aria-label", kept ? "Remove this colour" : "Save this colour");
-    btn.dataset.tip = kept ? "Remove this colour" : "Save this colour";
-    btn.disabled = !kept && (saved.full() || target.presets.some((p) => p.colour === hex));
+    btn.dataset.tip = `${kept ? "Remove" : "Save"} this ${what}`;
+    btn.setAttribute("aria-label", btn.dataset.tip);
+    btn.disabled = !kept && (stops
+      ? savedGradients.full() || target.gradients.some((g) => gradientKey(g.stops) === gradientKey(stops))
+      : saved.full() || target.presets.some((p) => p.colour === hex));
   }
   function swatch(colour, name) {
     const b = document.createElement("button");
@@ -139,28 +164,170 @@ export function createColourPicker({ saved }) {
     b.style.setProperty("--swatch", colour);
     return b;
   }
-  function drawSwatches() {
-    $(".cp-presets").replaceChildren(...target.presets.map((p) => swatch(p.colour, p.name)));
-    const own = saved.list();
-    $(".cp-saved").replaceChildren(...own.map((c) => swatch(c, c.slice(1).toUpperCase())));
-    $(".cp-saved").hidden = !own.length;
-    $(".cp-none").hidden = !!own.length;
+  function gradientSwatch(list, name) {
+    const b = swatch("", name);
+    delete b.dataset.colour;
+    b.dataset.gradient = gradientKey(list);
+    b.style.setProperty("--swatch", gradientCss(list));
+    b.addEventListener("click", () => setStops(list, 0));
+    return b;
   }
+  function drawSwatches() {
+    const colours = () => saved.list().map((c) => swatch(c, c.slice(1).toUpperCase()));
+    const kept = stops ? savedGradients.list().map((g) => gradientSwatch(g, "Saved gradient")) : colours();
+    $(".cp-presets").replaceChildren(...(stops ? target.gradients.map((g) => gradientSwatch(g.stops, g.name)) : target.presets.map((p) => swatch(p.colour, p.name))));
+    $(".cp-saved").replaceChildren(...kept);
+    $(".cp-saved").hidden = !kept.length;
+    $(".cp-none").hidden = !!kept.length;
+    $(".cp-none").textContent = `Save a ${stops ? "gradient" : "colour"} to use it again anywhere.`;
+    // Your own colours, for the stops too.
+    $(".cp-own .cp-swatches").replaceChildren(...(stops ? colours() : []));
+    $(".cp-own").hidden = !stops || !saved.list().length;
+  }
+
+  /* ---------- The gradient's stops ---------- */
+  const bar = $(".cp-bar");
+  const rows = $(".cp-stops");
+  const percent = (s) => `${Math.round(s.at * 100)}%`;
+  // Handles and rows are only made anew when their number changes, so a drag
+  // or a focused field isn't cut off.
+  function paintStops() {
+    bar.firstElementChild.style.background = gradientCss(stops);
+    while (bar.children.length > stops.length + 1) bar.lastElementChild.remove();
+    while (bar.children.length < stops.length + 1) {
+      const b = Object.assign(document.createElement("button"), { type: "button", className: "cp-stop" });
+      b.append(document.createElement("i"));
+      bar.append(b);
+    }
+    while (rows.children.length > stops.length) rows.lastElementChild.remove();
+    while (rows.children.length < stops.length) {
+      const row = document.createElement("div");
+      row.className = "cp-stop-row";
+      row.innerHTML = `<input type="text" inputmode="numeric" autocomplete="off" /><button type="button" class="cp-stop-pick"><i></i><span></span><small></small></button><button type="button" class="cp-icon cp-less" data-tip="Remove this stop">${LESS_ICON}</button>`;
+      rows.append(row);
+    }
+    stops.forEach((s, i) => {
+      const height = target.heightAt?.(s.at) ?? "";
+      const label = `Stop ${i + 1}, ${percent(s)}${height && `, ${height}`}, ${s.colour.slice(1).toUpperCase()}`;
+      const b = bar.children[i + 1];
+      b.style.left = `${s.at * 100}%`;
+      b.style.setProperty("--swatch", s.colour);
+      b.setAttribute("aria-pressed", String(i === chosen));
+      b.setAttribute("aria-label", label);
+      const row = rows.children[i];
+      const [at, pick, less] = row.children;
+      row.classList.toggle("is-chosen", i === chosen);
+      if (at !== document.activeElement) at.value = percent(s);
+      at.setAttribute("aria-label", `Position of stop ${i + 1}`);
+      pick.style.setProperty("--swatch", s.colour);
+      pick.children[1].textContent = s.colour.slice(1).toUpperCase();
+      pick.children[2].textContent = height;
+      pick.setAttribute("aria-label", `Edit ${label}`);
+      less.setAttribute("aria-label", `Remove stop ${i + 1}`);
+      less.disabled = stops.length <= 2;
+    });
+    $(".cp-add").disabled = stops.length >= MAX_STOPS;
+    const key = gradientKey(stops);
+    for (const b of el.querySelectorAll("[data-gradient]")) b.setAttribute("aria-pressed", String(b.dataset.gradient === key));
+  }
+  function setHsv(hex) {
+    if (hex === hexNow()) return;
+    const next = rgbToHsv(hexToRgb(hex));
+    if (!next[1]) next[0] = hsv[0]; // a grey has no hue of its own
+    hsv = next;
+  }
+  function choose(i) {
+    chosen = clamp(i, 0, stops.length - 1);
+    setHsv(stops[chosen].colour);
+    paint();
+  }
+  function setStops(next, i = chosen) {
+    stops = next;
+    choose(i);
+    send();
+  }
+  function moveStop(at) {
+    const moved = { ...stops[chosen], at: clamp(at, 0, 1) };
+    const next = stops.map((s, i) => (i === chosen ? moved : s)).sort((a, b) => a.at - b.at);
+    setStops(next, next.indexOf(moved)); // past a neighbour: they swap places
+  }
+  function addStop(at) {
+    if (stops.length >= MAX_STOPS) return;
+    const added = { at, colour: colourAt(stops, at) };
+    const next = [...stops, added].sort((a, b) => a.at - b.at);
+    setStops(next, next.indexOf(added));
+  }
+  function removeStop(i) {
+    if (stops.length <= 2) return;
+    setStops(stops.filter((_, k) => k !== i), i < chosen || chosen === stops.length - 1 ? chosen - 1 : chosen);
+  }
+  const barAt = (e) => { const r = bar.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); };
+  let grabbed = null; // how far from the stop's middle it was taken
+  bar.addEventListener("pointerdown", (e) => {
+    // A value still being typed belongs to the stop chosen until now.
+    if (el.contains(document.activeElement)) document.activeElement.blur();
+    const i = [...bar.children].indexOf(e.target.closest(".cp-stop")) - 1;
+    if (i >= 0) choose(i);
+    else if (stops.length >= MAX_STOPS) return;
+    else addStop(barAt(e));
+    grabbed = stops[chosen].at - barAt(e);
+    bar.setPointerCapture(e.pointerId);
+  });
+  // Dragged well away from the bar, a stop comes off.
+  const away = (e) => { const r = bar.getBoundingClientRect(); return stops.length > 2 && (e.clientY < r.top - 36 || e.clientY > r.bottom + 36); };
+  bar.addEventListener("pointermove", (e) => {
+    if (grabbed == null || !bar.hasPointerCapture(e.pointerId)) return;
+    if (Math.abs(barAt(e) + grabbed - stops[chosen].at) > 0.002) moveStop(barAt(e) + grabbed);
+    [...bar.children].forEach((b, i) => b.classList.toggle("is-leaving", i === chosen + 1 && away(e)));
+  });
+  bar.addEventListener("pointerup", (e) => { if (grabbed != null && away(e)) removeStop(chosen); });
+  bar.addEventListener("lostpointercapture", () => { grabbed = null; for (const b of bar.children) b.classList.remove("is-leaving"); });
+  bar.addEventListener("focusin", (e) => { const i = [...bar.children].indexOf(e.target) - 1; if (i >= 0 && i !== chosen) choose(i); });
+  bar.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    const gone = e.key === "Delete" || e.key === "Backspace";
+    if (!step && !gone) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (gone) removeStop(chosen);
+    else moveStop(stops[chosen].at + step * (e.shiftKey ? 0.1 : 0.01));
+    bar.children[chosen + 1]?.focus();
+  });
+  const rowOf = (e) => [...rows.children].indexOf(e.target.closest(".cp-stop-row"));
+  rows.addEventListener("click", (e) => {
+    if (e.target.closest(".cp-less")) removeStop(rowOf(e));
+    else if (e.target.closest(".cp-stop-pick")) choose(rowOf(e));
+  });
+  rows.addEventListener("focusin", (e) => { if (e.target.matches("input")) { choose(rowOf(e)); e.target.select(); } });
+  rows.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input")) e.target.blur(); });
+  rows.addEventListener("change", (e) => {
+    const at = parseFloat(e.target.value);
+    choose(rowOf(e));
+    e.target.blur();
+    if (Number.isFinite(at)) moveStop(at / 100); else paint();
+  });
+  $(".cp-flip").addEventListener("click", () => setStops(stops.map((s) => ({ ...s, at: 1 - s.at })).reverse(), stops.length - 1 - chosen));
+  // A new stop goes into the widest gap, where there's room for it.
+  $(".cp-add").addEventListener("click", () => {
+    const edges = [0, ...stops.map((s) => s.at), 1];
+    let best = 1;
+    for (let i = 1; i < edges.length; i++) if (edges[i] - edges[i - 1] > edges[best] - edges[best - 1]) best = i;
+    addStop((edges[best] + edges[best - 1]) / 2);
+  });
+
   /** Follows a change made elsewhere (undo, reset, the hex in the panel). */
   function sync() {
     if (!target) return;
-    const { colour, byHeight } = target.get();
-    if (!frame && colour.toLowerCase() !== hexNow()) {
-      const next = rgbToHsv(hexToRgb(colour.toLowerCase()));
-      if (!next[1]) next[0] = hsv[0]; // a grey has no hue of its own
-      hsv = next;
+    const { colour, byHeight, gradient } = target.get();
+    if (!frame) {
+      if (!byHeight) stops = null;
+      else if (!stops || gradientKey(stops) !== gradientKey(gradient)) { stops = gradient; chosen = Math.min(chosen, stops.length - 1); }
+      setHsv(stops ? stops[chosen].colour : colour.toLowerCase());
     }
-    $(".cp-solid").hidden = !!byHeight;
-    $(".cp-height").hidden = !byHeight;
-    for (const b of el.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", String((b.dataset.kind === "height") === !!byHeight));
-    // The gradient's ends: this area's own lowest and highest lines.
-    const ends = target.heights?.() ?? ["Lowest", "Highest"];
-    [...el.querySelectorAll(".cp-range span")].forEach((s, i) => { s.textContent = ends[i]; });
+    el.classList.toggle("is-gradient", !!stops);
+    $(".cp-gradient").hidden = $(".cp-stop-list").hidden = !stops;
+    for (const b of el.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", String((b.dataset.kind === "height") === !!stops));
+    if (stops) ["Lowest", "Highest"].forEach((word, i) => { $(".cp-range").children[i].textContent = target.heightAt?.(i) ?? word; });
     drawSwatches();
     paint();
   }
@@ -206,12 +373,13 @@ export function createColourPicker({ saved }) {
       change(rgbToHsv(hexToRgb(hex)));
     } catch {} // cancelled
   });
-  $(".cp-save").addEventListener("click", () => saved.toggle(hexNow()));
+  $(".cp-save").addEventListener("click", () => { if (stops) savedGradients.toggle(stops); else saved.toggle(hexNow()); });
   el.addEventListener("click", (e) => {
     const b = e.target.closest(".cp-swatches [data-colour]");
     if (b) change(rgbToHsv(hexToRgb(b.dataset.colour)));
     const kind = e.target.closest("[data-kind]")?.dataset.kind;
-    if (kind) { if (kind === "height") target.pickByHeight(); else target.pick(hexNow()); }
+    if (kind === "height" && !stops) target.pickGradient(target.get().gradient);
+    if (kind === "solid" && stops) target.pick(target.get().colour);
   });
   $(".cp-close").addEventListener("click", () => close(true));
 
@@ -230,8 +398,10 @@ export function createColourPicker({ saved }) {
     trigger.setAttribute("aria-expanded", "true");
     el.setAttribute("aria-label", next.title);
     $(".cp-title").textContent = next.title;
-    $(".cp-title").hidden = !!next.pickByHeight;
-    $(".cp-kind").hidden = !next.pickByHeight;
+    $(".cp-title").hidden = !!next.pickGradient;
+    $(".cp-kind").hidden = !next.pickGradient;
+    stops = null;
+    chosen = 0;
     el.hidden = false;
     drawFields();
     sync();
@@ -243,7 +413,7 @@ export function createColourPicker({ saved }) {
   }
   function close(refocus = false) {
     if (el.hidden) return;
-    if (frame) { cancelAnimationFrame(frame); frame = 0; target.pick(hexNow()); }
+    if (frame) { cancelAnimationFrame(frame); frame = 0; give(); }
     el.hidden = true;
     trigger?.setAttribute("aria-expanded", "false");
     if (refocus) trigger?.focus({ preventScroll: true });
@@ -267,6 +437,12 @@ export function createColourPicker({ saved }) {
     e.stopPropagation();
     close(true);
   }, { capture: true });
+  // It grows with each stop and saved colour: keep it on screen.
+  new ResizeObserver(() => { if (!el.hidden) place(el.offsetLeft, el.offsetTop); }).observe(el);
+  // Phones show the square right under the bar; the list of stops comes after.
+  const arrange = () => { if (phone.matches) $(".cp-values").after($(".cp-stop-list")); else $(".cp-gradient").append($(".cp-stop-list")); };
+  phone.addEventListener("change", arrange);
+  arrange();
   window.addEventListener("resize", () => { if (!el.hidden) place(el.offsetLeft, el.offsetTop); });
 
   return { open, close, sync };
