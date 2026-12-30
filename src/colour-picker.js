@@ -41,7 +41,8 @@ const DROPPER_ICON = icon("m9 4.5 2.5 2.5M8 5.5 3.5 10 2.75 13.25 6 12.5 10.5 8M
 /**
  * saved: { list(), has(hex), toggle(hex), full() }. open(trigger, target) shows
  * the panel for one colour: target is { title, get() -> { colour, byHeight },
- * pick(hex), presets: [{ name, colour }], pickByHeight? }.
+ * pick(hex), presets: [{ name, colour }], pickByHeight?,
+ * heights? } (heights: the gradient's two ends, as text).
  */
 export function createColourPicker({ saved }) {
   const el = document.createElement("div");
@@ -54,11 +55,11 @@ export function createColourPicker({ saved }) {
       <strong class="cp-title"></strong>
       <div class="choices cp-kind" role="group" aria-label="Colour type">
         <button type="button" class="choice-option" data-kind="solid">Solid</button>
-        <button type="button" class="choice-option" data-kind="height">By height</button>
+        <button type="button" class="choice-option" data-kind="height">Gradient</button>
       </div>
       <button type="button" class="cp-icon cp-close" aria-label="Close" data-tip="Close">${CLOSE_ICON}</button>
     </div>
-    <div class="cp-height"><i></i><p>Blue in the valleys, through green and amber, to red at the top.</p></div>
+    <div class="cp-height"><i></i><div class="cp-range"><span></span><span></span></div><p>Lines are coloured by their height: blue in the valleys, through green and amber, to red at the top.</p></div>
     <div class="cp-solid">
       <div class="cp-area" tabindex="0" role="slider" aria-label="Saturation and brightness"><i class="cp-dot"></i></div>
       <div class="cp-row">
@@ -157,6 +158,9 @@ export function createColourPicker({ saved }) {
     $(".cp-solid").hidden = !!byHeight;
     $(".cp-height").hidden = !byHeight;
     for (const b of el.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", String((b.dataset.kind === "height") === !!byHeight));
+    // The gradient's ends: this area's own lowest and highest lines.
+    const ends = target.heights?.() ?? ["Lowest", "Highest"];
+    [...el.querySelectorAll(".cp-range span")].forEach((s, i) => { s.textContent = ends[i]; });
     drawSwatches();
     paint();
   }

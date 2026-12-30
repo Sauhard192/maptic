@@ -819,7 +819,8 @@ button:focus-visible, input:focus-visible {
 .cp-solid { padding: var(--space-3); }
 .cp-height { padding: var(--space-3); color: var(--text-secondary); }
 .cp-height i { display: block; height: 28px; border-radius: var(--radius-control); }
-.cp-height p { margin: var(--space-2) 0 0; line-height: 1.45; }
+.cp-range { display: flex; justify-content: space-between; margin-top: var(--space-1); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.cp-height p { margin: var(--space-2) 0 0; font-size: var(--text-caption-size); line-height: 1.45; }
 .cp-area {
   position: relative; height: 176px; border-radius: var(--radius-control); cursor: crosshair; touch-action: none; outline: none;
   background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), var(--cp-hue);

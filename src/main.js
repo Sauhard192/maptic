@@ -1253,7 +1253,7 @@ function colourField(el, target) {
     chip.classList.toggle("is-ramp", !!byHeight);
     chip.style.setProperty("--swatch", c);
     hex.readOnly = !!byHeight;
-    if (force === true || document.activeElement !== hex) hex.value = byHeight ? "By height" : c.slice(1).toUpperCase();
+    if (force === true || document.activeElement !== hex) hex.value = byHeight ? "Gradient" : c.slice(1).toUpperCase();
     const kept = saved.has(c);
     keep.hidden = !!byHeight || (!kept && (saved.full() || target.presets.some((p) => p.colour === c)));
     keep.innerHTML = kept ? REMOVE_ICON : SAVE_ICON;
@@ -1274,6 +1274,7 @@ const syncSwatches = colourField($("#swatches"), {
   ],
   get: () => ({ colour: activeLineStyle().color, byHeight: activeLineStyle().byHeight }),
   pick: (color) => { Object.assign(activeLineStyle(), { byHeight: false, color }); applyContourStyle(); },
+  heights: () => (ui.result?.levels.length ? heightRange().map(fmtM) : null),
   pickByHeight: () => { activeLineStyle().byHeight = true; applyContourStyle(); },
 });
 
