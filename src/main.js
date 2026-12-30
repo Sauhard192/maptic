@@ -6,7 +6,7 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
-import { loadElevation, gridToLngLat, sampleGrid, lonToX, latToY, TERRARIUM_URL } from "./elevation.js";
+import { loadElevation, gridToLngLat, sampleGrid, lonToX, latToY, TERRARIUM_URL, xToLon, yToLat } from "./elevation.js";
 import { fetchPeaks, findSummits } from "./peaks.js";
 import { smoothGrid, traceContours, countLevels } from "./contours.js";
 import { attachOverlayScrollbar } from "./overlay-scrollbar.js";
@@ -18,7 +18,8 @@ import { ICONS, PIN_COLOURS, iconUrl, readIconFile, parseCoordinates } from "./p
 import { parseRouteFile, isRouteFile, routeBounds, formatDistance } from "./routes.js";
 import { createFlyover } from "./flyover.js";
 
-const MAX_LEVELS = 1500;
+// Phones crash on more: they have far less memory for the lines.
+const MAX_LEVELS = matchMedia("(pointer: coarse)").matches ? 400 : 1500;
 const DENSE_LEVELS = 250;
 // Auto spacing: the smallest of these that keeps the levels near this count.
 const NICE_INTERVALS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
@@ -79,6 +80,7 @@ const map = new maplibregl.Map({
   center: [86.925, 27.988],
   zoom: 11,
   attributionControl: { compact: true },
+  pixelRatio: Math.min(2, window.devicePixelRatio || 1), // 3x phones: no sharper to the eye, twice the memory
   style: {
     version: 8,
     glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
@@ -192,7 +194,8 @@ map.on("load", () => {
   });
   // Anything set before the style finished loading.
   if (ui.area) map.getSource("area").setData(areaPolygon(ui.area));
-  if (ui.geojson) map.getSource("contours").setData(ui.geojson);
+  mapLinesStale = true;
+  syncMapLines();
   applyBasemap();
   applyContourStyle();
   applyPeaks();
@@ -217,6 +220,7 @@ function peakIcon() {
 /* ---------- Status ---------- */
 // A short note at the bottom of the map: notes fade on their own, errors
 // and progress stay until the next one.
+let mapLinesStale = false; // new contour lines the map hasn't been given
 let statusTimer = 0;
 let heldStatus = null; // a note posted while the loader is up, shown once it goes
 function setStatus(text, state = "idle") {
@@ -363,16 +367,90 @@ const handles = ["nw", "ne", "se", "sw"].map((corner) => {
   el.className = "area-handle";
   el.setAttribute("aria-label", `Resize area (${corner})`);
   const marker = new maplibregl.Marker({ element: el, draggable: true });
+  marker.on("dragstart", () => { dragFrom = ui.area; });
   marker.on("drag", () => {
+    if (!dragFrom) return;
     const { lng, lat } = marker.getLngLat();
-    const a = { ...ui.area };
+    const a = { ...dragFrom };
     if (corner.includes("n")) a.north = lat; else a.south = lat;
     if (corner.includes("w")) a.west = lng; else a.east = lng;
+    if (altHeld) {
+      // Alt/Option: all four sides move together, around the middle.
+      const mid = areaMiddle(dragFrom);
+      const [x, y] = [lonToX(lng), latToY(lat)];
+      Object.assign(a, { west: lng, north: lat, east: xToLon(2 * mid.x - x), south: yToLat(2 * mid.y - y) });
+    }
     setArea(normalise(a), { regenerate: false });
   });
-  marker.on("dragend", () => generate());
+  marker.on("dragend", () => { dragFrom = null; generate(); });
   return { corner, marker };
 });
+let dragFrom = null; // the area as the drag began
+let altHeld = false;
+for (const type of ["keydown", "keyup", "pointerdown", "pointermove"]) {
+  window.addEventListener(type, (e) => { altHeld = e.altKey; }, { capture: true, passive: true });
+}
+window.addEventListener("blur", () => { altHeld = false; });
+const areaMiddle = (a) => ({ x: (lonToX(a.west) + lonToX(a.east)) / 2, y: (latToY(a.north) + latToY(a.south)) / 2 });
+
+// Moving the whole area at the same size: by the handle in its middle, or
+// with Alt/Option and a drag from anywhere inside it.
+const moveHandle = (() => {
+  const el = document.createElement("div");
+  el.className = "area-move";
+  el.setAttribute("aria-label", "Move area");
+  if (!matchMedia("(pointer: coarse)").matches) el.dataset.tip = "Drag to move the area. Or hold Alt (⌥) and drag anywhere inside it";
+  el.innerHTML = `<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12M6.25 3.75 8 2l1.75 1.75M6.25 12.25 8 14l1.75-1.75M3.75 6.25 2 8l1.75 1.75M12.25 6.25 14 8l-1.75 1.75" /></svg>`;
+  const marker = new maplibregl.Marker({ element: el, draggable: true });
+  marker.on("dragstart", () => { dragFrom = ui.area; });
+  marker.on("drag", () => {
+    if (!dragFrom) return;
+    const { lng, lat } = marker.getLngLat();
+    const mid = areaMiddle(dragFrom);
+    moveArea(dragFrom, lonToX(lng) - mid.x, latToY(lat) - mid.y);
+  });
+  marker.on("dragend", () => { dragFrom = null; generate(); });
+  return marker;
+})();
+// dx, dy in Web Mercator, so it keeps its size and shape on the map.
+function moveArea(from, dx, dy) {
+  const box = { x0: lonToX(from.west), x1: lonToX(from.east), y0: latToY(from.north), y1: latToY(from.south) };
+  const keep = (d, lo, hi) => Math.max(lo, Math.min(hi, d));
+  dy = keep(dy, latToY(85) - box.y0, latToY(-85) - box.y1);
+  if (flyover?.route) {
+    // In Flyover it stops at the route's edges instead of growing.
+    const r = routeRoom(flyover.route);
+    dx = keep(dx, Math.min(0, lonToX(r.east) - box.x1), Math.max(0, lonToX(r.west) - box.x0));
+    dy = keep(dy, Math.min(0, latToY(r.south) - box.y1), Math.max(0, latToY(r.north) - box.y0));
+  }
+  setArea({ west: xToLon(box.x0 + dx), east: xToLon(box.x1 + dx), north: yToLat(box.y0 + dy), south: yToLat(box.y1 + dy) }, { regenerate: false });
+}
+const inArea = ({ lng, lat }) => !!ui.area && lng > ui.area.west && lng < ui.area.east && lat > ui.area.south && lat < ui.area.north;
+map.on("mousedown", (e) => {
+  if (!e.originalEvent.altKey || e.originalEvent.button !== 0 || ui.tool !== "pan" || !inArea(e.lngLat)) return;
+  e.preventDefault(); // the map stays put
+  const from = ui.area;
+  const [x, y] = [lonToX(e.lngLat.lng), latToY(e.lngLat.lat)];
+  let moved = false;
+  const move = (ev) => {
+    const box = map.getContainer().getBoundingClientRect();
+    const p = map.unproject([ev.clientX - box.left, ev.clientY - box.top]);
+    moved = true;
+    moveArea(from, lonToX(p.lng) - x, latToY(p.lat) - y);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", () => { window.removeEventListener("mousemove", move); if (moved) generate(); }, { once: true });
+});
+map.on("mousemove", (e) => { map.getCanvas().classList.toggle("can-move-area", e.originalEvent.altKey && ui.tool === "pan" && inArea(e.lngLat)); });
+// Zoomed far out, the middle handle would cover the corners.
+function syncMoveHandle() {
+  if (!ui.area) return;
+  const a = map.project([ui.area.west, ui.area.north]);
+  const b = map.project([ui.area.east, ui.area.south]);
+  moveHandle.getElement().classList.toggle("is-crowded", Math.min(b.x - a.x, b.y - a.y) < 72);
+}
+map.on("zoom", syncMoveHandle);
+map.on("resize", syncMoveHandle);
 
 function normalise(a) {
   return {
@@ -388,15 +466,20 @@ function areaPolygon(a) {
   return { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} };
 }
 
+// The least area a followed route needs: its bounds and a little around them.
+function routeRoom(route) {
+  const r = routeBounds(route.segments);
+  const mx = Math.max((r.east - r.west) * 0.04, 0.002);
+  const my = Math.max((r.north - r.south) * 0.04, 0.0015);
+  return { west: r.west - mx, east: r.east + mx, south: r.south - my, north: r.north + my };
+}
+
 function setArea(area, { regenerate = true } = {}) {
   const followed = area && flyover?.route;
   if (followed) {
     // In Flyover the area always holds the whole route: it stops at the
     // route's edges, or grows to take it in.
-    const r = routeBounds(followed.segments);
-    const mx = Math.max((r.east - r.west) * 0.04, 0.002);
-    const my = Math.max((r.north - r.south) * 0.04, 0.0015);
-    const b = { west: r.west - mx, east: r.east + mx, south: r.south - my, north: r.north + my };
+    const b = routeRoom(followed);
     const apart = area.west > b.east || area.east < b.west || area.south > b.north || area.north < b.south;
     if (apart && regenerate && ui.area) {
       setStatus("That area leaves out the route: switch to Poster to map somewhere else", "hint");
@@ -416,6 +499,12 @@ function setArea(area, { regenerate = true } = {}) {
     marker.setLngLat([lng, lat]);
     if (!marker._map) marker.addTo(map);
   }
+  if (area) {
+    const mid = areaMiddle(area);
+    moveHandle.setLngLat([xToLon(mid.x), yToLat(mid.y)]);
+    if (!moveHandle._map) moveHandle.addTo(map);
+    syncMoveHandle();
+  } else moveHandle.remove();
   $("#clear-area").hidden = !area;
   if (area) { tips.done("pick"); tips.done("draw"); tips.areaPicked(); }
   saveState();
@@ -861,6 +950,32 @@ function effectiveInterval() {
   return tooFine(m) ? autoInterval(ui.grid) : m;
 }
 
+// The lines as GeoJSON, for the map and its export: made when first needed.
+function contourGeoJson() {
+  if (ui.geojson || !ui.result) return ui.geojson ?? empty;
+  const { grid, levels } = ui.result;
+  const features = [];
+  for (const { level, lines, index } of levels) {
+    for (const line of lines) {
+      features.push({
+        type: "Feature",
+        properties: { elev: level, index },
+        geometry: { type: "LineString", coordinates: line.map(([x, y]) => gridToLngLat(grid, x, y)) },
+      });
+    }
+  }
+  return (ui.geojson = { type: "FeatureCollection", features });
+}
+// The map gets its lines while it's on screen. Hidden (folded away, or a
+// closed Area sheet) it would only cost time and memory; it catches up on opening.
+function syncMapLines() {
+  const source = map.getSource("contours");
+  if (!mapLinesStale || !source || !map.getContainer().offsetWidth) return;
+  mapLinesStale = false;
+  source.setData(contourGeoJson());
+}
+map.on("resize", syncMapLines);
+
 // Re-traces contours from the cached grid (interval, smoothing, index changes).
 function rebuild() {
   const grid = ui.grid;
@@ -877,6 +992,7 @@ function rebuild() {
     notice.hidden = false;
     notice.textContent = `${interval} m would draw ${n.toLocaleString()} levels across ${Math.round(grid.max - grid.min)} m of height. Choose a wider spacing.`;
     map.getSource("contours")?.setData(empty);
+    mapLinesStale = false;
     $("#export-btn").disabled = true;
     setStatus("Spacing too small for this area", "error");
     return;
@@ -892,25 +1008,12 @@ function rebuild() {
     ui.smoothed = smoothGrid(grid.values, grid.W, grid.H, settings.smoothing);
     ui.smoothedPasses = settings.smoothing;
   }
-  const traced = traceContours(ui.smoothed, grid.W, grid.H, interval, { fine: true });
-  const levels = traced.map((t) => ({
-    ...t,
-    index: indexEvery > 0 && Math.abs(Math.round(t.level / interval)) % indexEvery === 0,
-  }));
+  const levels = traceContours(ui.smoothed, grid.W, grid.H, interval);
+  for (const t of levels) t.index = indexEvery > 0 && Math.abs(Math.round(t.level / interval)) % indexEvery === 0;
   ui.result = { grid, levels };
-
-  const features = [];
-  for (const { level, lines, index } of levels) {
-    for (const line of lines) {
-      features.push({
-        type: "Feature",
-        properties: { elev: level, index },
-        geometry: { type: "LineString", coordinates: line.map(([x, y]) => gridToLngLat(grid, x, y)) },
-      });
-    }
-  }
-  ui.geojson = { type: "FeatureCollection", features };
-  map.getSource("contours")?.setData(ui.geojson);
+  ui.geojson = null;
+  mapLinesStale = true;
+  syncMapLines();
   applyContourStyle(!!view3d);
   sync3D({ peaks: !settings.peaks });
   if (settings.peaks) applyPeaks(); // places them in 3D too
@@ -1110,19 +1213,69 @@ const indexSelect = createSelect($("#index-select"), {
 });
 
 // Line colour: preset swatches, a by-height gradient, or a custom colour.
+// Colours of your own, kept for next time: one list, offered for the lines and
+// the background. A colour you mixed gets a Save button; a saved one, Remove.
+const COLOURS_KEY = "maptic:colours";
+const MAX_COLOURS = 24;
+let savedColours = [];
+try {
+  const kept = JSON.parse(localStorage.getItem(COLOURS_KEY) || "[]");
+  if (Array.isArray(kept)) savedColours = kept.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, MAX_COLOURS);
+} catch {}
+const colourGroups = [];
+function savedSwatches(group, { current, pick, sync }) {
+  const custom = group.querySelector(".swatch--custom");
+  const btn = Object.assign(document.createElement("button"), { type: "button", className: "colour-save", hidden: true });
+  group.closest(".field").querySelector(".field-label").append(btn);
+  btn.addEventListener("click", () => {
+    const c = current().toLowerCase();
+    savedColours = savedColours.includes(c) ? savedColours.filter((x) => x !== c) : [...savedColours, c];
+    try { localStorage.setItem(COLOURS_KEY, JSON.stringify(savedColours)); } catch {}
+    for (const g of colourGroups) { g.draw(); g.sync(); }
+  });
+  const draw = () => {
+    for (const el of group.querySelectorAll(".swatch--saved")) el.remove();
+    for (const c of savedColours) {
+      if (group.querySelector(`.swatch[data-color="${c}"]`)) continue; // already one of the presets
+      const el = Object.assign(document.createElement("button"), { type: "button", className: "swatch swatch--saved" });
+      el.setAttribute("role", "radio");
+      el.setAttribute("aria-label", `Saved colour ${c}`);
+      el.style.setProperty("--swatch", c);
+      Object.assign(el.dataset, { color: c, name: "Saved", tip: `Saved colour ${c}` });
+      el.addEventListener("click", () => pick(c));
+      custom.before(el);
+    }
+  };
+  colourGroups.push({ draw, sync });
+  draw();
+  /** Call with the swatch in use. */
+  return (selected) => {
+    const saved = selected.classList.contains("swatch--saved");
+    btn.hidden = !saved && (selected !== custom || savedColours.length >= MAX_COLOURS);
+    btn.textContent = saved ? "Remove" : "Save";
+    btn.setAttribute("aria-label", saved ? "Remove this saved colour" : "Save this colour");
+  };
+}
 const swatchEls = [...document.querySelectorAll("#swatches .swatch")];
+const syncLineSave = savedSwatches($("#swatches"), {
+  current: () => activeLineStyle().color,
+  pick: (c) => { Object.assign(activeLineStyle(), { byHeight: false, color: c }); applyContourStyle(); },
+  sync: () => syncSwatches(),
+});
 const customSwatch = $("#swatches .swatch--custom");
 const customInput = customSwatch.querySelector("input");
 function syncSwatches() {
   const style = activeLineStyle();
-  const preset = swatchEls.find((el) => el.dataset.color && el.dataset.color.toLowerCase() === style.color.toLowerCase());
+  const all = [...document.querySelectorAll("#swatches .swatch")];
+  const preset = all.find((el) => el.dataset.color?.toLowerCase() === style.color.toLowerCase());
   const selected = style.byHeight ? $("#swatches .swatch--ramp") : preset ?? customSwatch;
-  for (const el of swatchEls) el.setAttribute("aria-checked", String(el === selected));
+  for (const el of all) el.setAttribute("aria-checked", String(el === selected));
   // The custom swatch shows its colour once it's in use.
   customSwatch.classList.toggle("has-colour", selected === customSwatch);
   customSwatch.style.setProperty("--swatch", style.color);
   customInput.value = style.color;
   $("#colour-name").textContent = selected.dataset.name;
+  syncLineSave(selected);
 }
 for (const el of swatchEls) {
   if (el === customSwatch) continue;
@@ -1232,7 +1385,7 @@ function sync3D({ peaks = true } = {}) {
   update3DEmpty(); // reveal the canvas first, so it has a size to frame
   view3d.setData(
     ui.result
-      ? { grid: ui.result.grid, values: ui.smoothed, levels: ui.result.levels.map(({ fineLines, ...l }) => ({ ...l, lines: fineLines ?? l.lines })), cellMetres: cellSizeMetres(ui.result.grid) }
+      ? { grid: ui.result.grid, values: ui.smoothed, levels: ui.result.levels.map(({ level, fineLines, index }) => ({ level, index, lines: fineLines })), cellMetres: cellSizeMetres(ui.result.grid) }
       : null,
     { newArea, camera: newArea ? savedCamera : null },
   );
@@ -1545,13 +1698,20 @@ for (const input of document.querySelectorAll("input[data-setting3d]")) {
 }
 const bgSwatches = [...document.querySelectorAll("#bg-swatches .swatch")];
 const bgCustom = $("#bg-swatches .swatch--custom");
+const syncBgSave = savedSwatches($("#bg-swatches"), {
+  current: () => settings3d.background,
+  pick: (c) => setBackground(c),
+  sync: () => syncBgSwatches(),
+});
 function syncBgSwatches() {
-  const preset = bgSwatches.find((el) => el.dataset.color?.toLowerCase() === settings3d.background.toLowerCase());
+  const all = [...document.querySelectorAll("#bg-swatches .swatch")];
+  const preset = all.find((el) => el.dataset.color?.toLowerCase() === settings3d.background.toLowerCase());
   const selected = preset ?? bgCustom;
-  for (const el of bgSwatches) el.setAttribute("aria-checked", String(el === selected));
+  for (const el of all) el.setAttribute("aria-checked", String(el === selected));
   bgCustom.classList.toggle("has-colour", selected === bgCustom);
   bgCustom.style.setProperty("--swatch", settings3d.background);
   $("#bg-name").textContent = selected.dataset.name;
+  syncBgSave(selected);
 }
 function setBackground(color) {
   settings3d.background = color;
@@ -1942,7 +2102,7 @@ exportMenu.addEventListener("click", async (e) => {
     exportGeoJson({
       type: "FeatureCollection",
       features: [
-        ...ui.geojson.features,
+        ...contourGeoJson().features,
         ...peaks.map((p) => ({
           type: "Feature",
           properties: { kind: "peak", name: p.name, elev: Math.round(p.ele) },
@@ -2290,7 +2450,7 @@ function renderStyleThumbs(createView3D) {
     }
   }
   const grid = { W, H, min, max, values };
-  const levels = traceContours(values, W, H, 80).map((t) => ({ ...t, index: false }));
+  const levels = traceContours(values, W, H, 80).map(({ level, fineLines }) => ({ level, lines: fineLines, index: false }));
   const box = Object.assign(document.createElement("div"), { className: "thumb-stage" });
   document.body.append(box);
   const view = createView3D(box);

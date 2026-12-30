@@ -45,6 +45,16 @@ function pickZoom(src, x0, x1, y0, y1, targetSize) {
 
 class Missing extends Error {}
 
+// One canvas for reading every tile: a new one each can run a phone out of
+// memory. Drawing and reading happen in one go, so tiles don't mix.
+let reader = null;
+function readPixels(img, size) {
+  if (reader?.canvas.width !== size) reader = new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true });
+  reader.globalCompositeOperation = "copy"; // replaces the tile before, clear pixels too
+  reader.drawImage(img, 0, 0, size, size);
+  return reader.getImageData(0, 0, size, size).data;
+}
+
 // One tile decoded to metres, or Missing when the source has no tile there.
 // Colours are read exactly as stored (no colour-profile correction), since
 // they encode numbers.
@@ -57,10 +67,8 @@ async function fetchHeights(src, z, x, y, signal) {
   if (!res.ok) throw new Error(`Elevation tile ${z}/${wx}/${y} failed (${res.status})`);
   const img = await createImageBitmap(await res.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
   const size = src.tile;
-  const ctx = new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0, size, size);
+  const rgba = readPixels(img, size);
   img.close();
-  const rgba = ctx.getImageData(0, 0, size, size).data;
   const out = new Float32Array(size * size);
   for (let i = 0; i < out.length; i++) {
     const p = i * 4;

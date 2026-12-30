@@ -33,12 +33,14 @@ export function countLevels(min, max, interval) {
 }
 
 /**
- * Returns [{ level, lines: [[[x, y], ...], ...] }] in grid coordinates.
- * With fine, each level also has fineLines: the same lines barely simplified,
- * for the 3D view (see FINE).
+ * Returns [{ level, lines, fineLines }] in grid coordinates. fineLines are for
+ * the 3D view: barely simplified (see FINE), each a flat Float32Array of
+ * x, y, x, y… since there can be a million points, too many for an array each
+ * on a phone. lines are for the flat map and exports: [[[x, y], ...], ...],
+ * simplified further, and only worked out when asked for.
  * A cell crosses level L when some corner is below L and some is at or above it.
  */
-export function traceContours(values, W, H, interval, { fine = false } = {}) {
+export function traceContours(values, W, H, interval) {
   const levels = new Map(); // k -> flat segment list [keyA, ax, ay, keyB, bx, by, ...]
 
   for (let j = 0; j < H - 1; j++) {
@@ -68,29 +70,28 @@ export function traceContours(values, W, H, interval, { fine = false } = {}) {
         let segs = levels.get(k);
         if (!segs) levels.set(k, (segs = []));
 
-        const top = () => [kTop, i + (L - a) / (b - a), j];
-        const right = () => [kRight, i + 1, j + (L - b) / (c - b)];
-        const bottom = () => [kBottom, i + (L - d) / (c - d), j + 1];
-        const left = () => [kLeft, i, j + (L - a) / (d - a)];
-        const add = (p, q) => segs.push(p[0], p[1], p[2], q[0], q[1], q[2]);
+        const top = () => segs.push(kTop, i + (L - a) / (b - a), j);
+        const right = () => segs.push(kRight, i + 1, j + (L - b) / (c - b));
+        const bottom = () => segs.push(kBottom, i + (L - d) / (c - d), j + 1);
+        const left = () => segs.push(kLeft, i, j + (L - a) / (d - a));
 
         switch (code) {
-          case 1: case 14: add(left(), bottom()); break;
-          case 2: case 13: add(bottom(), right()); break;
-          case 3: case 12: add(left(), right()); break;
-          case 4: case 11: add(top(), right()); break;
-          case 6: case 9: add(top(), bottom()); break;
-          case 7: case 8: add(top(), left()); break;
+          case 1: case 14: left(); bottom(); break;
+          case 2: case 13: bottom(); right(); break;
+          case 3: case 12: left(); right(); break;
+          case 4: case 11: top(); right(); break;
+          case 6: case 9: top(); bottom(); break;
+          case 7: case 8: top(); left(); break;
           case 5:
           case 10: {
             // Saddle: the cell centre decides which corners connect.
             const centreAbove = (a + b + c + d) / 4 >= L;
             if ((code === 5) === centreAbove) {
-              add(top(), left());
-              add(bottom(), right());
+              top(); left();
+              bottom(); right();
             } else {
-              add(top(), right());
-              add(left(), bottom());
+              top(); right();
+              left(); bottom();
             }
             break;
           }
@@ -101,12 +102,26 @@ export function traceContours(values, W, H, interval, { fine = false } = {}) {
 
   const out = [];
   for (const [k, segs] of levels) {
-    const raw = joinSegments(segs);
-    const level = { level: roundLevel(k * interval), lines: raw.map((l) => simplify(l, COARSE)) };
-    if (fine) level.fineLines = raw.map((l) => simplify(l, FINE));
-    out.push(level);
+    levels.set(k, null); // each level's segments can go as soon as they're joined
+    out.push(new Level(roundLevel(k * interval), joinSegments(segs)));
   }
   out.sort((x, y) => x.level - y.level);
+  return out;
+}
+
+class Level {
+  #lines = null;
+  constructor(level, fineLines) {
+    this.level = level;
+    this.fineLines = fineLines;
+  }
+  get lines() {
+    return (this.#lines ??= this.fineLines.map((l) => pairs(simplify(l, COARSE))));
+  }
+}
+function pairs(flat) {
+  const out = new Array(flat.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = [flat[i * 2], flat[i * 2 + 1]];
   return out;
 }
 
@@ -114,49 +129,49 @@ function roundLevel(v) {
   return Math.round(v * 100) / 100;
 }
 
+// Segment s has two ends, 2s and 2s + 1. A cell edge is shared by at most two
+// segments of a level, so each end has at most one partner to carry on from.
 function joinSegments(segs) {
   const n = segs.length / 6;
-  const ends = new Map();
-  for (let s = 0; s < n; s++) {
-    for (const off of [0, 3]) {
-      const key = segs[s * 6 + off];
-      const list = ends.get(key);
-      if (list) list.push(s);
-      else ends.set(key, [s]);
-    }
+  const partner = new Int32Array(n * 2).fill(-1);
+  const waiting = new Map(); // edge key -> the end seen there first
+  for (let e = 0; e < n * 2; e++) {
+    const key = segs[e * 3];
+    const other = waiting.get(key);
+    if (other === undefined) { waiting.set(key, e); continue; }
+    partner[e] = other;
+    partner[other] = e;
+    waiting.delete(key);
   }
   const used = new Uint8Array(n);
-
-  // Follows the chain from `key`, leaving segment `from`.
-  const walk = (key, from) => {
-    const pts = [];
-    let cur = from;
-    let k = key;
-    for (;;) {
-      const list = ends.get(k);
-      let next = -1;
-      for (const s of list) if (s !== cur && !used[s]) { next = s; break; }
-      if (next < 0) break;
-      used[next] = 1;
-      const base = next * 6;
-      const far = segs[base] === k ? 3 : 0;
-      pts.push([segs[base + far + 1], segs[base + far + 2]]);
-      k = segs[base + far];
-      cur = next;
+  // Follows the line on from end e; each step adds the far end of the next segment.
+  const walk = (e, ends) => {
+    for (let p = partner[e]; p >= 0 && !used[p >> 1]; p = partner[p ^ 1]) {
+      used[p >> 1] = 1;
+      ends.push(p ^ 1);
     }
-    return pts;
   };
 
   const lines = [];
+  const back = [];
+  const ends = [];
   for (let s = 0; s < n; s++) {
     if (used[s]) continue;
     used[s] = 1;
-    const base = s * 6;
-    const forward = walk(segs[base + 3], s);
-    const backward = walk(segs[base], s);
-    const line = backward.reverse();
-    line.push([segs[base + 1], segs[base + 2]], [segs[base + 4], segs[base + 5]], ...forward);
-    if (line.length >= 3) lines.push(line);
+    back.length = ends.length = 0;
+    const forward = [];
+    walk(s * 2 + 1, forward);
+    walk(s * 2, back);
+    for (let i = back.length - 1; i >= 0; i--) ends.push(back[i]);
+    ends.push(s * 2, s * 2 + 1);
+    for (const e of forward) ends.push(e);
+    if (ends.length < 3) continue;
+    const line = new Float32Array(ends.length * 2);
+    for (let i = 0; i < ends.length; i++) {
+      line[i * 2] = segs[ends[i] * 3 + 1];
+      line[i * 2 + 1] = segs[ends[i] * 3 + 2];
+    }
+    lines.push(simplify(line, FINE));
   }
   return lines;
 }
@@ -168,34 +183,46 @@ function joinSegments(segs) {
 const COARSE = 0.25;
 const FINE = 0.02;
 
-// Ramer–Douglas–Peucker, iterative. Tolerance is in grid cells.
+// Ramer–Douglas–Peucker, iterative, on flat x, y, x, y… Tolerance is in grid cells.
 function simplify(points, tolerance) {
-  if (points.length < 4) return points;
-  const keep = new Uint8Array(points.length);
-  keep[0] = keep[points.length - 1] = 1;
-  const stack = [[0, points.length - 1]];
+  const n = points.length / 2;
+  if (n < 4) return points;
+  const keep = new Uint8Array(n);
+  keep[0] = keep[n - 1] = 1;
+  let kept = 2;
+  const stack = [0, n - 1];
   const t2 = tolerance * tolerance;
   while (stack.length) {
-    const [s, e] = stack.pop();
-    const [x1, y1] = points[s];
-    const [x2, y2] = points[e];
-    const dx = x2 - x1;
-    const dy = y2 - y1;
+    const e = stack.pop();
+    const s = stack.pop();
+    const x1 = points[s * 2];
+    const y1 = points[s * 2 + 1];
+    const dx = points[e * 2] - x1;
+    const dy = points[e * 2 + 1] - y1;
     const len2 = dx * dx + dy * dy || 1e-12;
     let maxD = 0;
     let idx = -1;
     for (let i = s + 1; i < e; i++) {
-      const [px, py] = points[i];
-      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
-      const ex = x1 + t * dx - px;
-      const ey = y1 + t * dy - py;
+      const px = points[i * 2] - x1;
+      const py = points[i * 2 + 1] - y1;
+      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / len2));
+      const ex = t * dx - px;
+      const ey = t * dy - py;
       const d = ex * ex + ey * ey;
       if (d > maxD) { maxD = d; idx = i; }
     }
     if (maxD > t2 && idx > 0) {
       keep[idx] = 1;
-      stack.push([s, idx], [idx, e]);
+      kept++;
+      stack.push(s, idx, idx, e);
     }
   }
-  return points.filter((_, i) => keep[i]);
+  if (kept === n) return points;
+  const out = new Float32Array(kept * 2);
+  for (let i = 0, k = 0; i < n; i++) {
+    if (!keep[i]) continue;
+    out[k++] = points[i * 2];
+    out[k++] = points[i * 2 + 1];
+  }
+  return out;
 }

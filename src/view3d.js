@@ -16,6 +16,20 @@ const SIZE = 100; // the area's longer side, in scene units
 const MAX_SURFACE = 1100;
 const EXPORT_SIZE = 3200; // PNG export: pixels on the longer side
 
+// Numbers added one segment (six at a time) into one compact buffer. Plain
+// arrays took four times the memory, enough to crash phones on dense lines.
+class Floats {
+  constructor(room = 6000) { this.a = new Float32Array(Math.max(6, room)); this.length = 0; }
+  push(p, q, r, s, t, u) {
+    let n = this.length;
+    if (n + 6 > this.a.length) { const more = new Float32Array(this.a.length * 2); more.set(this.a); this.a = more; }
+    const a = this.a;
+    a[n++] = p; a[n++] = q; a[n++] = r; a[n++] = s; a[n++] = t; a[n++] = u;
+    this.length = n;
+  }
+  done() { return this.length === this.a.length ? this.a : this.a.slice(0, this.length); }
+}
+
 export function createView3D(container) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   // No preserveDrawingBuffer: keeping every frame costs phone GPUs a copy each
@@ -1131,10 +1145,9 @@ export function createView3D(container) {
   function makeLines(set, mat) {
     if (!set.pos.length) return null;
     const geo = new LineSegmentsGeometry();
-    geo.setPositions(set.pos);
+    geo.setPositions(set.pos); // shared, not copied
     geo.setColors(set.col);
     const obj = new LineSegments2(geo, mat);
-    obj.computeLineDistances();
     terrain.add(obj);
     return obj;
   }
@@ -1233,9 +1246,9 @@ export function createView3D(container) {
         if (fade && !fade((a.gx + b.gx) / 2, (a.gy + b.gy) / 2, (a.u + b.u) / 2, seed)) continue;
         set.pos.push(X(a.gx), Y(smooth[i - 1]), Z(a.gy), X(b.gx), Y(smooth[i]), Z(b.gy));
         const ca = c.set(style.byHeight ? style.colorFor(smooth[i - 1]) : style.color);
-        set.col.push(ca.r, ca.g, ca.b);
+        const { r, g, b: blue } = ca; // c is reused below
         const cb = c.set(style.byHeight ? style.colorFor(smooth[i]) : style.color);
-        set.col.push(cb.r, cb.g, cb.b);
+        set.col.push(r, g, blue, cb.r, cb.g, cb.b);
       }
     };
     for (let k = first; k <= last; k++) {
@@ -1322,13 +1335,17 @@ export function createView3D(container) {
       return;
     }
     if (opts.lineStyle === "ridges") {
-      const set = { pos: [], col: [] };
-      addRidges(set, space);
+      const drawn = { pos: new Floats(), col: new Floats() };
+      addRidges(drawn, space);
+      const set = { pos: drawn.pos.done(), col: drawn.col.done() };
       lines = makeLines(set, ridgeMat);
       lineSets = [{ ...set, mat: ridgeMat }];
     } else {
       // Contours: one segment list for regular lines, one for bold (index) lines.
-      const sets = { normal: { pos: [], col: [] }, index: { pos: [], col: [] } };
+      const room = { normal: 0, index: 0 };
+      for (const { lines: polylines, index } of levels) for (const line of polylines) room[index ? "index" : "normal"] += (line.length / 2 - 1) * 6;
+      const start = (n) => ({ pos: new Floats(n), col: new Floats(n) });
+      const sets = { normal: start(room.normal), index: start(room.index) };
       const c = new THREE.Color();
       const fade = makeFade(W, H);
       let lineNo = 0;
@@ -1343,9 +1360,8 @@ export function createView3D(container) {
         for (const line of polylines) {
           const seed = phase(lineNo++);
           let along = 0;
-          for (let i = 0; i < line.length - 1; i++) {
-            const [x0, z0] = line[i];
-            const [x1, z1] = line[i + 1];
+          for (let i = 0; i < line.length - 2; i += 2) {
+            const x0 = line[i], z0 = line[i + 1], x1 = line[i + 2], z1 = line[i + 3];
             if (!fade) { push(x0, z0, x1, z1); continue; }
             // Cut into short pieces so dashes can start and stop mid-segment.
             const len = Math.hypot(x1 - x0, z1 - z0);
@@ -1361,6 +1377,7 @@ export function createView3D(container) {
           }
         }
       }
+      for (const set of Object.values(sets)) { set.pos = set.pos.done(); set.col = set.col.done(); }
       lines = makeLines(sets.normal, lineMat);
       indexLines = makeLines(sets.index, indexMat);
       lineSets = [{ ...sets.normal, mat: lineMat }, { ...sets.index, mat: indexMat }];
@@ -1727,7 +1744,7 @@ export function createView3D(container) {
       placePeaks();
     }
   }
-  const resizeObserver = new ResizeObserver(resize);
+  const resizeObserver = new ResizeObserver(() => { if (visible) resize(); }); // show() sizes it too
   resizeObserver.observe(container);
 
   // Surface height (scene units, exaggerated) under a scene x/z, or null off the area.
@@ -2423,29 +2440,60 @@ export function createView3D(container) {
   // Touch devices (phones, tablets) skip the preview while moving: reading
   // pixels back stalls their GPUs more than a desktop's.
   const touch = window.matchMedia("(pointer: coarse)");
+  let seenMoving = 0; // when the view last changed by enough to see
   function cameraMoved() {
     camera.updateMatrixWorld();
     const m = camera.matrixWorld.elements;
     const p = camera.projectionMatrix.elements;
     let moved = false;
+    // A drag eases out in steps too small to see: those don't count as visible.
+    const reach = camera.position.distanceTo(controls.target) || 1;
+    for (let i = 0; i < 15; i++) {
+      if (Math.abs(lastView[i] - m[i]) > (i < 12 ? 5e-4 : 5e-4 * reach)) { seenMoving = performance.now(); break; }
+    }
     for (let i = 0; i < 16; i++) {
       if (lastView[i] !== Math.fround(m[i]) || lastView[16 + i] !== Math.fround(p[i])) { moved = true; break; }
     }
     if (moved) { lastView.set(m); lastView.set(p, 16); }
     return moved;
   }
+  // A phone that can't keep up draws with fewer pixels while the view moves,
+  // and sharp again once it stops.
+  const FULL = renderer.getPixelRatio();
+  let frameMs = 16; // running average while moving
+  let drawnAt = 0;
+  let soft = false;
+  function setSharpness(ratio) {
+    soft = ratio < FULL;
+    frameMs = 16;
+    renderer.setPixelRatio(ratio);
+  }
+  function keepPace() {
+    const now = performance.now();
+    const gap = now - drawnAt;
+    drawnAt = now;
+    if (gap > 250) return; // the first frame of a move
+    frameMs = frameMs * 0.8 + gap * 0.2;
+    if (frameMs > 32 && renderer.getPixelRatio() > 1) setSharpness(renderer.getPixelRatio() > 1.4 ? 1.4 : 1);
+  }
+  // Phones can take the graphics away from a page in the background; three.js
+  // sets up again when they come back, then the scene needs drawing.
+  renderer.domElement.addEventListener("webglcontextrestored", () => { lastView.fill(0); invalidate(); });
   function loop() {
     frame = requestAnimationFrame(loop);
     if (exporting) return;
     if (!gliding) syncGroundControls(); // limits wait while the camera is moving
     updateControls();
-    if (cameraMoved() || performance.now() < hotUntil) {
+    const moving = cameraMoved();
+    if (moving && touch.matches && performance.now() - seenMoving < 50) keepPace();
+    if (moving || performance.now() < hotUntil) {
       sizeMarker();
       renderView();
       placePeaks();
       previewStale = true;
       movedAt = performance.now();
     }
+    if (soft && performance.now() - seenMoving > 250) { setSharpness(FULL); renderView(); }
     // The corner preview is slower to draw: while the view changes, a cheap
     // one a few times a second; once it has settled, one sharp one.
     if (previewStale) {
@@ -2563,6 +2611,8 @@ export function createView3D(container) {
       out.height = renderer.domElement.height;
       out.getContext("2d").drawImage(renderer.domElement, 0, 0);
       renderer.setPixelRatio(ratio);
+      // Not on screen: give back the memory its full-size picture took.
+      if (!visible) renderer.setSize(1, 1, false);
       return out;
     },
     /**
@@ -2650,6 +2700,7 @@ export function createView3D(container) {
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
       clear();
+      clearSurface();
       controls.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

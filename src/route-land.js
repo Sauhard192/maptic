@@ -5,7 +5,7 @@
 import { loadElevation, gridToLngLat } from "./elevation.js";
 import { smoothGrid, traceContours } from "./contours.js";
 
-const MAX_CELLS = 1100; // on the long side
+const MAX_CELLS = matchMedia("(pointer: coarse)").matches ? 700 : 1100; // on the long side; phones have less memory
 const MARGIN = 0.06; // loaded past the frame, so small resizes need nothing new
 
 /** The bounds of a box [x0, y0, x1, y1] in a grid's cells. */
@@ -37,10 +37,10 @@ export function createRouteLand(createView3D) {
     const values = smoothGrid(g.values, g.W, g.H, smoothing);
     if (options.lineStyle !== "contours") return { values, levels: [] };
     yield;
-    const levels = traceContours(values, g.W, g.H, interval, { fine: true }).map(({ fineLines, ...l }) => ({
-      ...l,
-      lines: fineLines ?? l.lines,
-      index: indexEvery > 0 && Math.abs(Math.round(l.level / interval)) % indexEvery === 0,
+    const levels = traceContours(values, g.W, g.H, interval).map(({ level, fineLines }) => ({
+      level,
+      lines: fineLines,
+      index: indexEvery > 0 && Math.abs(Math.round(level / interval)) % indexEvery === 0,
     }));
     return { values, levels };
   }
