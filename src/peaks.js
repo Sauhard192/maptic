@@ -7,6 +7,7 @@ const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const PAGE_SIZE = 40; // Nominatim's maximum per request
 const MAX_PAGES = 8; // up to 320 peaks; pages are a second apart (Nominatim policy)
 const PAGE_GAP_MS = 1100; // Nominatim asks for at most one request per second
+const PAGE_WAIT_MS = 15000; // a page that takes longer has failed
 
 // OSM "ele" is usually metres ("8848.86"), sometimes "8848 m" or feet ("29029 ft").
 function parseEle(raw) {
@@ -22,6 +23,23 @@ const sleep = (ms, signal) =>
     const t = setTimeout(resolve, ms);
     signal?.addEventListener("abort", () => { clearTimeout(t); reject(signal.reason); }, { once: true });
   });
+
+// One page of results; gives up when the search stops or the service hangs.
+async function fetchPage(url, signal) {
+  const page = new AbortController();
+  const stop = () => page.abort(signal.reason);
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop, { once: true });
+  const late = setTimeout(() => page.abort(new Error("Peak search took too long")), PAGE_WAIT_MS);
+  try {
+    const res = await fetch(url, { signal: page.signal, headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error(`Peak search failed (${res.status})`);
+    return await res.json();
+  } finally {
+    clearTimeout(late);
+    signal?.removeEventListener("abort", stop);
+  }
+}
 
 /** Named OSM peaks in the area: [{ id, name, ele (m or null), lon, lat }].
     onPage(peaks so far) is called while there's more to come. */
@@ -41,9 +59,7 @@ export async function fetchPeaks(bounds, signal, onPage) {
       "accept-language": "en",
     });
     if (seen.size) params.set("exclude_place_ids", [...seen].join(","));
-    const res = await fetch(`${NOMINATIM_URL}?${params}`, { signal, headers: { Accept: "application/json" } });
-    if (!res.ok) throw new Error(`Peak search failed (${res.status})`);
-    const results = await res.json();
+    const results = await fetchPage(`${NOMINATIM_URL}?${params}`, signal);
     for (const r of results) {
       seen.add(r.place_id);
       if (r.category !== "natural") continue;

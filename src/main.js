@@ -2788,6 +2788,16 @@ flyover = createFlyover({
       },
     },
   }),
+  // A video waits for the peaks: what the search says while it's under way, or null.
+  findingPeaks: () => (settings.peaks && searchHere() ? findingText() : null),
+  // And says so if some never came.
+  peaksMissing: () => {
+    if (!settings.peaks || !ui.area) return "";
+    const here = areaKey(ui.area);
+    if (ui.peaksFailed === here) return "Peaks couldn't be loaded, so they aren't in it.";
+    if (ui.peaks?.key !== here) return "";
+    return { "osm-part": "Some peaks couldn't be loaded, so they aren't in it.", "dem-fallback": "Peak names couldn't be loaded, so they aren't in it." }[ui.peaks.source] ?? "";
+  },
   toGrid: (lon, lat) => {
     const { grid } = ui.result;
     return [lonToX(lon) * grid.scale - grid.px0 - 0.5, latToY(lat) * grid.scale - grid.py0 - 0.5];

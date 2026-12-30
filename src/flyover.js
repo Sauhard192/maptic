@@ -699,6 +699,13 @@ export function createFlyover(host) {
     try {
       const { startVideo } = await import("./video.js");
       await document.fonts.ready;
+      // Every peak from the first frame on, rather than popping in partway.
+      for (let text; !stopped && (text = host.findingPeaks()); ) {
+        if (note.textContent !== text) note.textContent = text;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      if (stopped) throw new DOMException("Cancelled", "AbortError");
+      const missing = host.peaksMissing();
       if (f.ending) {
         note.textContent = "Loading the land for the ending…";
         await Promise.race([getLand(), new Promise((r) => setTimeout(r, 10000))]);
@@ -736,7 +743,7 @@ export function createFlyover(host) {
       result = new File([blob], `${host.fileName(route())}.${video.ext}`, { type: blob.type });
       bar.style.width = "100%";
       $("#video-title").textContent = "Your video is ready";
-      note.textContent = `${result.name} · ${(result.size / 1e6).toFixed(1)} MB`;
+      note.textContent = `${result.name} · ${(result.size / 1e6).toFixed(1)} MB${missing ? `. ${missing}` : ""}`;
       cancelBtn.textContent = "Close";
       saveBtn.hidden = false;
       saveBtn.focus();
