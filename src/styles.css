@@ -2054,6 +2054,27 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 @keyframes dot-pulse { to { box-shadow: 0 0 0 2px var(--surface-panel), 0 0 0 5px color-mix(in srgb, var(--action-primary) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .has-dot::after, .tip { animation: none; } }
 
+/* Peaks on their way: a note over the scene and faint guesses on the land. */
+.app .peak-note.status { left: 50% !important; right: auto; top: auto; bottom: var(--space-6); max-width: calc(100% - var(--space-6)); transform: translateX(-50%); animation: peak-in 200ms ease-out; }
+.app .peak-note.status[hidden] { display: none; }
+.app .peak-note.status[data-state="busy"] i { width: 12px; height: 12px; border: 2px solid var(--border-default); border-top-color: var(--action-primary); background: none; animation: spin 0.8s linear infinite; }
+.app .peak-note.status[data-state="error"] { color: var(--text-primary); }
+.peak-note span { font-variant-numeric: tabular-nums; }
+.peak-note .link-button { pointer-events: auto; font-size: inherit; }
+.app[data-flyover="on"] .peak-note.status { top: var(--space-3); bottom: auto; } /* clear of the route's stats */
+.peak3d.is-new { animation: peak-in 400ms ease-out; }
+.peak3d.is-guess { opacity: 0.7; }
+.peak3d.is-guess .peak3d-mark { pointer-events: none; animation: peak-guess 0.9s ease-in-out infinite alternate; }
+.app[data-flyover="on"] .peak3d.is-guess { display: none; }
+.peak3d.is-leaving { opacity: 0; transition: opacity 280ms; }
+@keyframes peak-in { from { opacity: 0; } }
+@keyframes peak-guess { to { opacity: 0.3; } }
+@media (max-width: 760px) {
+  .app .peak-note.status { left: var(--space-3) !important; top: var(--space-3); bottom: auto; transform: none; max-width: calc(100% - 88px); }
+  .app:has(#status:not([hidden])) .peak-note.status { top: calc(var(--space-3) + 44px); }
+}
+.export-peaks-note { margin: 0; color: var(--text-secondary); font-size: var(--text-label-size); }
+
 /* 3D pin mode: tap the land */
 .scene3d.is-pinning canvas { cursor: crosshair; }
 /* Phones: the pin editor is a bottom sheet, over the bottom bar */

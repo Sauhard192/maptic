@@ -23,8 +23,9 @@ const sleep = (ms, signal) =>
     signal?.addEventListener("abort", () => { clearTimeout(t); reject(signal.reason); }, { once: true });
   });
 
-/** Named OSM peaks in the area: [{ id, name, ele (m or null), lon, lat }]. */
-export async function fetchPeaks(bounds, signal) {
+/** Named OSM peaks in the area: [{ id, name, ele (m or null), lon, lat }].
+    onPage(peaks so far) is called while there's more to come. */
+export async function fetchPeaks(bounds, signal, onPage) {
   const { west, south, east, north } = bounds;
   const seen = new Set();
   const peaks = [];
@@ -55,6 +56,7 @@ export async function fetchPeaks(bounds, signal) {
       });
     }
     if (results.length < PAGE_SIZE) break;
+    if (page < MAX_PAGES - 1) onPage?.([...peaks]);
   }
   return peaks;
 }

@@ -675,6 +675,7 @@ async function generate() {
   ui.abort?.abort();
   const abort = (ui.abort = new AbortController());
   const id = ++ui.loadId;
+  if (peakSearch && !searchHere()) ui.peaksAbort?.abort(); // for the area before
   setStatus("Fetching elevation…", "busy");
   showLoader("Building contours", "Fetching elevation…", 0.02);
   try {
@@ -749,43 +750,100 @@ const sameArea = (a, b) => (a ? areaKey(a) : null) === (b ? areaKey(b) : null);
 
 // Fetches peaks for the current area (cached per area), then shows them.
 async function loadPeaks() {
-  if (!settings.peaks || !ui.area) return applyPeaks();
+  if (!settings.peaks || !ui.area) {
+    ui.peaksAbort?.abort();
+    return applyPeaks();
+  }
   const key = areaKey(ui.area);
   if (ui.peaks?.key === key) return applyPeaks();
   ui.peaksAbort?.abort();
   const abort = (ui.peaksAbort = new AbortController());
-  applyPeaks(); // show the options with "Finding peaks…" right away
-  // Quietly: the Peaks section says "Finding peaks…"; a contour build in
-  // progress keeps its own loader text.
+  const search = (peakSearch = { key, list: [], guesses: [] });
+  ui.peaksFailed = null;
+  applyPeaks(); // the Peaks section says "Finding peaks…" right away
+  hidePeakNote();
+  // Quick searches just show their peaks. Slower ones say so over the scene,
+  // with faint guesses at the summits until the named ones are in.
+  peakNoteTimer = setTimeout(() => {
+    if (ui.grid) search.guesses = summitsFromGrid(ui.grid).slice(0, 24).map((p) => ({ ...p, guess: true }));
+    showPeakNote("busy", findingText());
+    show3DPeaks();
+  }, 400);
   try {
-    let list = [];
     let source = "osm";
+    let list;
     try {
-      list = await fetchPeaks(ui.area, abort.signal);
+      list = await fetchPeaks(ui.area, abort.signal, (some) => {
+        if (peakSearch !== search) return;
+        search.list = some;
+        applyPeaks({ arriving: true });
+        if (!$("#peak-note").hidden) showPeakNote("busy", findingText());
+      });
     } catch (err) {
       if (abort.signal.aborted) throw err;
-      console.warn("Named peaks unavailable, using elevation summits", err);
-      source = "dem-fallback";
+      console.warn("Named peaks unavailable", err);
+      list = search.list; // keep the ones that did come
+      source = list.length ? "osm-part" : "dem-fallback";
     }
-    if (key !== areaKey(ui.area)) return;
+    if (peakSearch !== search) return;
     // No named peaks (or the search failed): find summits in the elevation data.
     if (!list.length && ui.grid) {
       list = summitsFromGrid(ui.grid);
       if (source === "osm") source = "dem";
     }
+    const noted = !$("#peak-note").hidden;
+    endPeakSearch();
     ui.peaks = { key, list, source };
-    ui.peaksFailed = null;
     applyPeaks();
+    updateExportPreview();
+    if (source === "osm-part") showPeakNote("error", "Couldn't load all the peaks", { retry: true });
+    else if (source === "dem-fallback") showPeakNote("error", "Couldn't load peak names", { retry: true });
+    else if (noted) {
+      showPeakNote("ready", !list.length ? "No peaks here" : source === "dem" ? "No named peaks here" : `${list.length} ${list.length === 1 ? "peak" : "peaks"} found`);
+    }
   } catch (err) {
-    if (err.name === "AbortError") return;
+    if (peakSearch === search) endPeakSearch();
+    if (abort.signal.aborted) { show3DPeaks(); return; }
     console.error(err);
     ui.peaksFailed = key;
-    setStatus("Couldn't load peaks", "error");
+    show3DPeaks();
+    showPeakNote("error", "Couldn't load peaks", { retry: true });
     const retry = Object.assign(document.createElement("button"), { type: "button", className: "link-button", textContent: "Try again" });
-    retry.addEventListener("click", () => { ui.peaksFailed = null; applyPeaks(); loadPeaks(); });
+    retry.addEventListener("click", retryPeaks);
     $("#peak-count").replaceChildren("Peaks couldn't be loaded. ", retry);
   }
 }
+function retryPeaks() {
+  ui.peaks = null;
+  loadPeaks();
+}
+
+// The search under way: { key, list: named peaks so far, guesses: summits
+// from the elevation data, only ever drawn on screen }, or null.
+let peakSearch = null;
+const searchHere = () => (peakSearch && ui.area && peakSearch.key === areaKey(ui.area) ? peakSearch : null);
+const findingText = () => (peakSearch?.list.length ? `Finding peaks… ${peakSearch.list.length} so far` : "Finding peaks…");
+function endPeakSearch() {
+  peakSearch = null;
+  $("#export-peaks-note").hidden = true;
+  hidePeakNote();
+}
+// The note over the scene: progress stays, results leave on their own.
+let peakNoteTimer = 0;
+function showPeakNote(state, text, { retry = false } = {}) {
+  clearTimeout(peakNoteTimer);
+  const el = $("#peak-note");
+  el.dataset.state = state;
+  el.querySelector("span").textContent = text;
+  el.querySelector("button").hidden = !retry;
+  el.hidden = false;
+  if (state !== "busy") peakNoteTimer = setTimeout(hidePeakNote, retry ? 10000 : 2500);
+}
+function hidePeakNote() {
+  clearTimeout(peakNoteTimer);
+  $("#peak-note").hidden = true;
+}
+$("#peak-note button").addEventListener("click", retryPeaks);
 
 function summitsFromGrid(grid) {
   return findSummits(grid.values, grid.W, grid.H).map((p, i) => {
@@ -796,8 +854,8 @@ function summitsFromGrid(grid) {
 
 // Peaks with a height: OSM's, else read from the elevation grid.
 function peakList() {
-  if (!ui.peaks || !ui.area || ui.peaks.key !== areaKey(ui.area)) return [];
-  return ui.peaks.list
+  const list = ui.peaks && ui.area && ui.peaks.key === areaKey(ui.area) ? ui.peaks.list : searchHere()?.list ?? [];
+  return list
     .map((p) => ({ ...p, ele: p.ele ?? (ui.grid ? sampleGrid(ui.grid, ui.grid.values, p.lon, p.lat) : null) }))
     .filter((p) => p.ele != null && Number.isFinite(p.ele))
     .map((p) => (p.ele > EVEREST_M ? { ...p, ele: EVEREST_M } : p));
@@ -835,22 +893,34 @@ function peaksOnGrid(list) {
   }));
 }
 
+function show3DPeaks() {
+  let list = [];
+  if (settings.peaks) {
+    list = peaksOnGrid(visiblePeaks().shown);
+    // Guesses give way to the named peaks next to them.
+    const near = (ui.result?.grid.W ?? 0) / 30;
+    const guesses = peaksOnGrid(searchHere()?.guesses ?? []);
+    list = [...list, ...guesses.filter((g) => !list.some((p) => Math.hypot(p.gx - g.gx, p.gy - g.gy) < near))];
+  }
+  view3d?.setPeaks(list, { names: settings.peakNames, heights: settings.peakHeights });
+}
 function push3DPeaks() {
-  view3d?.setPeaks(settings.peaks ? peaksOnGrid(visiblePeaks().shown) : [], {
-    names: settings.peakNames,
-    heights: settings.peakHeights,
-  });
+  show3DPeaks();
   view3d?.setPins(pinsOnGrid());
   view3d?.setRoutes(routesOnGrid());
   flyover?.refresh();
   syncPinMarkers(); // map captions follow too (a height appears once elevation loads)
 }
 
-function applyPeaks() {
+// arriving: more named peaks came in. Only they change, so a flyover under way
+// isn't planned again for each batch.
+function applyPeaks({ arriving = false } = {}) {
   $("#peak-options").hidden = !settings.peaks;
-  push3DPeaks();
+  $("#export-peaks-note").hidden = !settings.peaks || !searchHere();
+  if (arriving) show3DPeaks();
+  else push3DPeaks();
   const source = map.getSource("peaks");
-  if (!settings.peaks) { source?.setData(empty); return; }
+  if (!settings.peaks) { source?.setData(empty); hidePeakNote(); return; }
 
   const { list, lo, hi, min, max, shown } = visiblePeaks();
   const minInput = $("#peak-min");
@@ -864,10 +934,10 @@ function applyPeaks() {
   $("#peak-count").textContent = !ui.area
     ? "Draw an area to find its peaks."
     : ui.peaks?.key !== areaKey(ui.area)
-      ? "Finding peaks…"
+      ? findingText()
       : !list.length
         ? "No peaks in this area."
-        : ui.peaks.source === "osm"
+        : ui.peaks.source.startsWith("osm")
           ? `Showing ${shown.length} of ${list.length} peaks`
           : `Showing ${shown.length} of ${list.length} summits found in the elevation data${
               ui.peaks.source === "dem-fallback" ? " (peak names are unavailable right now)" : " (no named peaks mapped here)"

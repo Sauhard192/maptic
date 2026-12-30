@@ -1930,12 +1930,14 @@ export function createView3D(container) {
     return { sx: ((v.x + 1) / 2) * w, sy: ((1 - v.y) / 2) * h };
   }
 
-  function projectPeaks(w, h) {
+  // guesses: with the faint placeholders, which only the screen shows.
+  function projectPeaks(w, h, { guesses = false } = {}) {
     const out = [];
     if (!toScene) return out;
     const { X, Z, Y } = toScene;
     const cam = camera.position;
     for (const p of peaks) {
+      if (p.guess && !guesses) continue;
       const x = X(p.gx);
       const z = Z(p.gy);
       const ground = heightAt(x, z);
@@ -1977,10 +1979,10 @@ export function createView3D(container) {
     const w = container.clientWidth;
     const h = container.clientHeight;
     for (const p of peaks) p.el.hidden = true;
-    for (const o of projectPeaks(w, h)) {
+    for (const o of projectPeaks(w, h, { guesses: true })) {
       o.p.el.hidden = false;
       o.p.el.style.transform = `translate(${o.sx.toFixed(1)}px, ${o.sy.toFixed(1)}px)`;
-      o.p.label.hidden = !o.showLabel;
+      if (!o.p.guess) o.p.label.hidden = !o.showLabel;
     }
     for (const p of pins) p.el.hidden = true;
     for (const o of projectPins(w, h)) {
@@ -2256,14 +2258,26 @@ export function createView3D(container) {
     });
   }
 
+  let peakIds = new Set(); // the peaks on show: new ones fade in
   function buildPeakEls() {
-    peakLayer.replaceChildren();
+    // Placeholders fade out where they are as the last peaks come in.
+    const leaving = peaks.some((p) => p.guess) ? [] : [...peakLayer.querySelectorAll(".is-guess:not([hidden])")];
+    for (const el of leaving) { el.classList.add("is-leaving"); setTimeout(() => el.remove(), 300); }
+    peakLayer.replaceChildren(...leaving);
+    const before = peakIds;
+    peakIds = new Set(peaks.map((p) => p.id));
     const { ink, halo } = peakInk();
     peakLayer.style.setProperty("--peak-ink", ink);
     peakLayer.style.setProperty("--peak-halo", halo);
     for (const p of peaks) {
       const el = document.createElement("div");
-      el.className = "peak3d";
+      el.className = p.guess ? "peak3d is-guess" : before.has(p.id) ? "peak3d" : "peak3d is-new";
+      if (p.guess) {
+        el.append(Object.assign(document.createElement("i"), { className: "peak3d-mark" }));
+        peakLayer.append(el);
+        Object.assign(p, { el, label: el, w: 0 });
+        continue;
+      }
       const label = document.createElement("div");
       label.className = "peak3d-label";
       const name = peakText.names && p.name ? p.name : "";
@@ -2670,7 +2684,8 @@ export function createView3D(container) {
       pins = list.map((p) => ({ ...p }));
       buildPinEls();
     },
-    /** list: [{ gx, gy, ele, name }], highest first is not required. */
+    /** list: [{ id, gx, gy, ele, name, guess }], highest first is not required.
+        guess: a faint placeholder while the named peaks load; never exported. */
     setPeaks(list, text) {
       peakText = { ...peakText, ...text };
       peaks = [...list].sort((a, b) => b.ele - a.ele).map((p) => ({ ...p }));
