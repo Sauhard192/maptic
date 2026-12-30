@@ -752,18 +752,6 @@ button:focus-visible, input:focus-visible {
   transition: transform var(--duration-hover) var(--ease-standard);
 }
 .switch-label input:checked::before { transform: translateX(14px); }
-input[type="color"] {
-  width: var(--control-height-small);
-  height: var(--control-height-small);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-small);
-  cursor: pointer;
-  background: none;
-}
-input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radius-small); }
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before { transition: none !important; animation: none !important; }
 }
@@ -793,45 +781,96 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: var(--radi
 
 .field > .choices { margin-bottom: 0; }
 
-/* Line colour swatches: one row for presets, the height gradient and a
-   custom colour. Selection is a ring, matching Kinet's selected state. */
-.swatches { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.swatch {
-  position: relative;
-  width: var(--control-height-comfortable);
-  height: var(--control-height-comfortable);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-round);
-  background: var(--swatch);
-  cursor: pointer;
+/* A colour in the panel: chip, hex value, save or remove. */
+.colour-field {
+  display: flex; align-items: center; min-height: var(--control-height-default); padding: 0 2px 0 var(--space-1);
+  border-radius: var(--radius-control); background: var(--surface-control);
+}
+.colour-field:focus-within { box-shadow: inset 0 0 0 var(--border-width-default) var(--border-focus); }
+.colour-chip { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.colour-chip i { width: 18px; height: 18px; border-radius: var(--radius-small); background: var(--swatch); box-shadow: inset 0 0 0 1px var(--alpha-shadow-strong); }
+.colour-chip.is-ramp i, .cp-height i { background: linear-gradient(90deg, #0b47ad, #1c7a4c 40%, #b5700a 70%, #6e1520); }
+.colour-hex {
+  flex: 1; min-width: 0; height: var(--control-height-default); padding: 0 var(--space-2); border: 0; background: none; outline: none;
+  color: var(--text-primary); font: inherit; font-size: var(--text-label-size); font-variant-numeric: tabular-nums;
+}
+.colour-hex:read-only { cursor: pointer; }
+.cp-icon {
+  display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0;
+  border-radius: var(--radius-small); background: none; color: var(--text-secondary); cursor: pointer;
+}
+.cp-icon[hidden] { display: none; }
+.cp-icon:hover:not(:disabled) { background: var(--alpha-shadow); color: var(--text-primary); }
+.cp-icon:disabled { opacity: 0.35; cursor: default; }
+
+/* The colour picker: floats beside the panel; drag it by its top. */
+.colour-picker {
+  position: fixed; z-index: 11; width: 240px; max-height: calc(100dvh - 16px); overflow-y: auto; scrollbar-width: none;
+  border-radius: var(--radius-panel); background: var(--surface-panel); color: var(--text-primary); box-shadow: var(--shadow-popover);
+  font-size: var(--text-label-size); outline: none; user-select: none; -webkit-user-select: none;
+}
+.colour-picker [hidden], .colour-picker[hidden] { display: none; }
+.cp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-bottom: var(--border-width-default) solid var(--border-subtle); cursor: grab; touch-action: none; }
+.cp-head:active { cursor: grabbing; }
+.cp-title { font-weight: var(--font-weight-medium); }
+.cp-kind { flex: none; flex-wrap: nowrap; margin: 0 0 0 calc(-1 * var(--space-1)); padding: 2px; }
+.cp-kind .choice-option { flex: none; width: auto; padding: 0 var(--space-3); white-space: nowrap; }
+.app .hover-tooltip, body > .hover-tooltip { z-index: 14; } /* over the picker */
+.cp-solid { padding: var(--space-3); }
+.cp-height { padding: var(--space-3); color: var(--text-secondary); }
+.cp-height i { display: block; height: 28px; border-radius: var(--radius-control); }
+.cp-height p { margin: var(--space-2) 0 0; line-height: 1.45; }
+.cp-area {
+  position: relative; height: 176px; border-radius: var(--radius-control); cursor: crosshair; touch-action: none; outline: none;
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), var(--cp-hue);
   box-shadow: inset 0 0 0 1px var(--alpha-shadow-strong);
-  transition: transform var(--duration-press) var(--ease-standard);
 }
-.swatch:hover { transform: scale(1.08); }
-.swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface-panel), 0 0 0 4px var(--border-selected); }
-.colour-save {
-  padding: 0 var(--space-1); border: 0; border-radius: var(--radius-small); background: none;
-  color: var(--brand-600); font: inherit; font-weight: var(--font-weight-medium); cursor: pointer;
+.cp-area:focus-visible { box-shadow: 0 0 0 2px var(--surface-panel), 0 0 0 4px var(--border-focus); }
+.cp-dot {
+  position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border: 2px solid #fff; border-radius: 50%;
+  background: var(--cp-colour); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25), 0 1px 3px rgb(0 0 0 / 0.3); pointer-events: none;
 }
-.colour-save[hidden] { display: none; }
-.colour-save:hover { text-decoration: underline; }
-@media (pointer: coarse) { .colour-save { min-height: 36px; padding: 0 var(--space-3); margin: -8px calc(-1 * var(--space-3)) -8px 0; } }
-.swatch--ramp { background: linear-gradient(135deg, #0b47ad, #1c7a4c 40%, #b5700a 70%, #6e1520); }
-.swatch--custom {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface-control);
-  color: var(--text-secondary);
-  overflow: hidden;
+.cp-row { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.cp-hue {
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 14px; margin: 0; border-radius: var(--radius-pill); cursor: pointer; touch-action: none;
+  background: linear-gradient(to right, #f00, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00);
 }
-.swatch--custom.has-colour { background: var(--swatch); color: var(--text-inverse); }
-.swatch--custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.swatch--custom .ui-icon { pointer-events: none; }
-.swatch:has(input:focus-visible) { outline: var(--border-width-focus) solid var(--border-focus); outline-offset: var(--space-1); }
+.cp-hue::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border: 2px solid #fff; border-radius: 50%; background: var(--cp-hue); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25), 0 1px 3px rgb(0 0 0 / 0.3); }
+.cp-hue::-moz-range-thumb { box-sizing: border-box; width: 16px; height: 16px; border: 2px solid #fff; border-radius: 50%; background: var(--cp-hue); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25); }
+.cp-hue:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+.cp-format, .cp-fields { height: var(--control-height-default); border: 0; border-radius: var(--radius-control); background: var(--surface-control); color: inherit; font: inherit; }
+.cp-format { flex: none; width: 60px; padding: 0 var(--space-1); cursor: pointer; }
+.cp-fields { display: flex; flex: 1; min-width: 0; overflow: hidden; }
+.cp-fields:focus-within { box-shadow: inset 0 0 0 1px var(--border-focus); }
+.cp-fields input { flex: 1; width: 0; min-width: 0; padding: 0 var(--space-2); border: 0; background: none; outline: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
+.cp-fields input + input { border-left: 1px solid var(--surface-panel); }
+.cp-section { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin: var(--space-3) 0 var(--space-1); color: var(--text-secondary); }
+.cp-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.cp-swatches button { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-small); background: var(--swatch); box-shadow: inset 0 0 0 1px var(--alpha-shadow-strong); cursor: pointer; }
+.cp-swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface-panel), 0 0 0 4px var(--border-selected); }
+.cp-none { margin: 0; color: var(--text-secondary); }
 @media (pointer: coarse) {
-  .swatch { width: var(--control-height-touch); height: var(--control-height-touch); }
+  .colour-field { min-height: var(--control-height-touch); }
+  .colour-chip, .cp-icon { width: 40px; height: 40px; }
+  .colour-chip i { width: 28px; height: 28px; }
+  .colour-hex, .cp-format, .cp-fields { height: 40px; }
+  .colour-hex, .cp-format, .cp-fields { font-size: var(--text-input-mobile-size); } /* smaller makes iPhones zoom in */
+  .cp-format { width: 76px; }
+  .cp-hue { height: 20px; }
+  .cp-hue::-webkit-slider-thumb { width: 26px; height: 26px; }
+  .cp-dot { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+  .cp-swatches { gap: var(--space-2); }
+  .cp-swatches button { width: 36px; height: 36px; }
+}
+/* Phones: a sheet over the settings, with the scene in view above it. */
+@media (max-width: 760px) {
+  .colour-picker {
+    left: 0; right: 0; bottom: var(--nav-h, 64px); width: auto; max-height: 60dvh;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  }
+  .cp-head { position: sticky; top: 0; z-index: 1; background: var(--surface-panel); cursor: default; touch-action: auto; }
+  .cp-area { height: 112px; }
+  .cp-row { margin-top: var(--space-2); }
 }
 
 /* Export menu: file name field above the formats */
@@ -1427,7 +1466,6 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   padding: var(--control-padding-block) var(--control-padding-inline);
   font-size: var(--text-label-size);
 }
-.swatch { width: var(--control-height-default); height: var(--control-height-default); }
 .property-section { padding: var(--space-4); }
 .property-section ~ .property-section::before { left: var(--space-4); right: var(--space-4); }
 

@@ -6,6 +6,7 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
+import { createColourPicker, toHex, SAVE_ICON, REMOVE_ICON } from "./colour-picker.js";
 import { loadElevation, gridToLngLat, sampleGrid, lonToX, latToY, TERRARIUM_URL, xToLon, yToLat } from "./elevation.js";
 import { fetchPeaks, findSummits } from "./peaks.js";
 import { smoothGrid, traceContours, countLevels } from "./contours.js";
@@ -1212,85 +1213,68 @@ const indexSelect = createSelect($("#index-select"), {
   },
 });
 
-// Line colour: preset swatches, a by-height gradient, or a custom colour.
-// Colours of your own, kept for next time: one list, offered for the lines and
-// the background. A colour you mixed gets a Save button; a saved one, Remove.
+// Colours of your own, kept for next time: one list for every colour.
 const COLOURS_KEY = "maptic:colours";
 const MAX_COLOURS = 24;
 let savedColours = [];
 try {
   const kept = JSON.parse(localStorage.getItem(COLOURS_KEY) || "[]");
-  if (Array.isArray(kept)) savedColours = kept.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, MAX_COLOURS);
+  if (Array.isArray(kept)) savedColours = kept.map((c) => toHex(c)).filter(Boolean).slice(0, MAX_COLOURS);
 } catch {}
-const colourGroups = [];
-function savedSwatches(group, { current, pick, sync }) {
-  const custom = group.querySelector(".swatch--custom");
-  const btn = Object.assign(document.createElement("button"), { type: "button", className: "colour-save", hidden: true });
-  group.closest(".field").querySelector(".field-label").append(btn);
-  btn.addEventListener("click", () => {
-    const c = current().toLowerCase();
-    savedColours = savedColours.includes(c) ? savedColours.filter((x) => x !== c) : [...savedColours, c];
+const colourFields = []; // each field's sync
+const saved = {
+  list: () => savedColours,
+  has: (c) => savedColours.includes(c),
+  full: () => savedColours.length >= MAX_COLOURS,
+  toggle(c) {
+    savedColours = saved.has(c) ? savedColours.filter((x) => x !== c) : [...savedColours, c];
     try { localStorage.setItem(COLOURS_KEY, JSON.stringify(savedColours)); } catch {}
-    for (const g of colourGroups) { g.draw(); g.sync(); }
+    for (const sync of colourFields) sync();
+  },
+};
+const picker = createColourPicker({ saved });
+// A colour in the panel: a chip that opens the picker, its hex value to type
+// over, and save or remove for colours that aren't presets. Returns its sync.
+function colourField(el, target) {
+  const [chip, hex, keep] = el.children;
+  const now = () => toHex(target.get().colour);
+  chip.addEventListener("click", () => picker.open(chip, target));
+  hex.addEventListener("focus", () => { if (hex.readOnly) { hex.blur(); picker.open(chip, target); } else hex.select(); });
+  hex.addEventListener("keydown", (e) => { if (e.key === "Enter") hex.blur(); });
+  hex.addEventListener("change", () => {
+    const c = toHex(hex.value);
+    if (c) target.pick(c);
+    else sync(true); // not a colour: back to the one in use
   });
-  const draw = () => {
-    for (const el of group.querySelectorAll(".swatch--saved")) el.remove();
-    for (const c of savedColours) {
-      if (group.querySelector(`.swatch[data-color="${c}"]`)) continue; // already one of the presets
-      const el = Object.assign(document.createElement("button"), { type: "button", className: "swatch swatch--saved" });
-      el.setAttribute("role", "radio");
-      el.setAttribute("aria-label", `Saved colour ${c}`);
-      el.style.setProperty("--swatch", c);
-      Object.assign(el.dataset, { color: c, name: "Saved", tip: `Saved colour ${c}` });
-      el.addEventListener("click", () => pick(c));
-      custom.before(el);
-    }
-  };
-  colourGroups.push({ draw, sync });
-  draw();
-  /** Call with the swatch in use. */
-  return (selected) => {
-    const saved = selected.classList.contains("swatch--saved");
-    btn.hidden = !saved && (selected !== custom || savedColours.length >= MAX_COLOURS);
-    btn.textContent = saved ? "Remove" : "Save";
-    btn.setAttribute("aria-label", saved ? "Remove this saved colour" : "Save this colour");
-  };
+  keep.addEventListener("click", () => saved.toggle(now()));
+  function sync(force = false) {
+    const c = now();
+    const { byHeight } = target.get();
+    chip.classList.toggle("is-ramp", !!byHeight);
+    chip.style.setProperty("--swatch", c);
+    hex.readOnly = !!byHeight;
+    if (force === true || document.activeElement !== hex) hex.value = byHeight ? "By height" : c.slice(1).toUpperCase();
+    const kept = saved.has(c);
+    keep.hidden = !!byHeight || (!kept && (saved.full() || target.presets.some((p) => p.colour === c)));
+    keep.innerHTML = kept ? REMOVE_ICON : SAVE_ICON;
+    keep.dataset.tip = kept ? "Remove from saved colours" : "Save this colour";
+    keep.setAttribute("aria-label", keep.dataset.tip);
+    picker.sync();
+  }
+  colourFields.push(sync);
+  return sync;
 }
-const swatchEls = [...document.querySelectorAll("#swatches .swatch")];
-const syncLineSave = savedSwatches($("#swatches"), {
-  current: () => activeLineStyle().color,
-  pick: (c) => { Object.assign(activeLineStyle(), { byHeight: false, color: c }); applyContourStyle(); },
-  sync: () => syncSwatches(),
-});
-const customSwatch = $("#swatches .swatch--custom");
-const customInput = customSwatch.querySelector("input");
-function syncSwatches() {
-  const style = activeLineStyle();
-  const all = [...document.querySelectorAll("#swatches .swatch")];
-  const preset = all.find((el) => el.dataset.color?.toLowerCase() === style.color.toLowerCase());
-  const selected = style.byHeight ? $("#swatches .swatch--ramp") : preset ?? customSwatch;
-  for (const el of all) el.setAttribute("aria-checked", String(el === selected));
-  // The custom swatch shows its colour once it's in use.
-  customSwatch.classList.toggle("has-colour", selected === customSwatch);
-  customSwatch.style.setProperty("--swatch", style.color);
-  customInput.value = style.color;
-  $("#colour-name").textContent = selected.dataset.name;
-  syncLineSave(selected);
-}
-for (const el of swatchEls) {
-  if (el === customSwatch) continue;
-  el.addEventListener("click", () => {
-    const style = activeLineStyle();
-    style.byHeight = el.dataset.color === "height";
-    if (!style.byHeight) style.color = el.dataset.color;
-    applyContourStyle();
-  });
-}
-customInput.addEventListener("input", () => {
-  const style = activeLineStyle();
-  style.byHeight = false;
-  style.color = customInput.value;
-  applyContourStyle();
+
+// Line colour: one colour, or a gradient by height.
+const syncSwatches = colourField($("#swatches"), {
+  title: "Line colour",
+  presets: [
+    { name: "Topo brown", colour: "#7a3e12" }, { name: "Ink", colour: "#262a32" }, { name: "Blue", colour: "#0b47ad" },
+    { name: "Bright blue", colour: "#1f3fe0" }, { name: "Green", colour: "#1c7a4c" }, { name: "White", colour: "#ffffff" },
+  ],
+  get: () => ({ colour: activeLineStyle().color, byHeight: activeLineStyle().byHeight }),
+  pick: (color) => { Object.assign(activeLineStyle(), { byHeight: false, color }); applyContourStyle(); },
+  pickByHeight: () => { activeLineStyle().byHeight = true; applyContourStyle(); },
 });
 
 let rebuildTimer;
@@ -1696,32 +1680,20 @@ for (const input of document.querySelectorAll("input[data-setting3d]")) {
     view3d?.setOptions({ [key]: settings3d[key] });
   });
 }
-const bgSwatches = [...document.querySelectorAll("#bg-swatches .swatch")];
-const bgCustom = $("#bg-swatches .swatch--custom");
-const syncBgSave = savedSwatches($("#bg-swatches"), {
-  current: () => settings3d.background,
+const syncBgSwatches = colourField($("#bg-swatches"), {
+  title: "Background",
+  presets: [
+    { name: "Charcoal", colour: "#1d1b1f" }, { name: "Night", colour: "#0f1a2e" },
+    { name: "White", colour: "#ffffff" }, { name: "Paper", colour: "#f3efe6" },
+  ],
+  get: () => ({ colour: settings3d.background }),
   pick: (c) => setBackground(c),
-  sync: () => syncBgSwatches(),
 });
-function syncBgSwatches() {
-  const all = [...document.querySelectorAll("#bg-swatches .swatch")];
-  const preset = all.find((el) => el.dataset.color?.toLowerCase() === settings3d.background.toLowerCase());
-  const selected = preset ?? bgCustom;
-  for (const el of all) el.setAttribute("aria-checked", String(el === selected));
-  bgCustom.classList.toggle("has-colour", selected === bgCustom);
-  bgCustom.style.setProperty("--swatch", settings3d.background);
-  $("#bg-name").textContent = selected.dataset.name;
-  syncBgSave(selected);
-}
 function setBackground(color) {
   settings3d.background = color;
   syncBgSwatches();
   view3d?.setOptions({ background: color });
 }
-for (const el of bgSwatches) {
-  if (el !== bgCustom) el.addEventListener("click", () => setBackground(el.dataset.color));
-}
-$("#bg-custom").addEventListener("input", (e) => setBackground(e.target.value));
 syncBgSwatches();
 
 // Camera popover: views, tilt, turn, zoom, field of view. Sliders follow

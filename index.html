@@ -667,20 +667,11 @@
           <div class="field">
             <div class="field-label">
               <span id="colour-label">Line colour</span>
-              <span class="field-value field-value--quiet" id="colour-name">Topo brown</span>
             </div>
-            <div class="swatches" id="swatches" role="radiogroup" aria-labelledby="colour-label">
-              <button type="button" class="swatch" role="radio" style="--swatch: #7a3e12" data-color="#7a3e12" data-name="Topo brown" aria-label="Topo brown" data-tip="Topo brown"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #262a32" data-color="#262a32" data-name="Ink" aria-label="Ink" data-tip="Ink"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #0b47ad" data-color="#0b47ad" data-name="Blue" aria-label="Blue" data-tip="Blue"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #1f3fe0" data-color="#1f3fe0" data-name="Bright blue" aria-label="Bright blue" data-tip="Bright blue"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #1c7a4c" data-color="#1c7a4c" data-name="Green" aria-label="Green" data-tip="Green"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #ffffff" data-color="#ffffff" data-name="White" aria-label="White" data-tip="White"></button>
-              <button type="button" class="swatch swatch--ramp" role="radio" data-color="height" data-name="By height" aria-label="By height" data-tip="By height: blue in the valleys, through green and amber, to red at the top"></button>
-              <label class="swatch swatch--custom" role="radio" data-name="Custom" data-tip="Custom colour">
-                <input type="color" value="#7a3e12" aria-label="Custom line colour" />
-                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8" /></svg>
-              </label>
+            <div class="colour-field" id="swatches">
+              <button type="button" class="colour-chip" aria-label="Line colour: open the colour picker" aria-haspopup="dialog" aria-expanded="false"><i></i></button>
+              <input type="text" class="colour-hex" spellcheck="false" autocomplete="off" aria-label="Line colour, hex value" />
+              <button type="button" class="cp-icon colour-keep" hidden></button>
             </div>
           </div>
           <label class="slider-row">
@@ -702,17 +693,11 @@
           <div class="field">
             <div class="field-label">
               <span id="bg-label">Background</span>
-              <span class="field-value field-value--quiet" id="bg-name">White</span>
             </div>
-            <div class="swatches" id="bg-swatches" role="radiogroup" aria-labelledby="bg-label">
-              <button type="button" class="swatch" role="radio" style="--swatch: #1d1b1f" data-color="#1d1b1f" data-name="Charcoal" aria-label="Charcoal" data-tip="Charcoal"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #0f1a2e" data-color="#0f1a2e" data-name="Night" aria-label="Night" data-tip="Night"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #ffffff" data-color="#ffffff" data-name="White" aria-label="White" data-tip="White"></button>
-              <button type="button" class="swatch" role="radio" style="--swatch: #f3efe6" data-color="#f3efe6" data-name="Paper" aria-label="Paper" data-tip="Paper"></button>
-              <label class="swatch swatch--custom" role="radio" data-name="Custom" data-tip="Custom background">
-                <input type="color" value="#ffffff" id="bg-custom" aria-label="Custom background colour" />
-                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v8M4 8h8" /></svg>
-              </label>
+            <div class="colour-field" id="bg-swatches">
+              <button type="button" class="colour-chip" aria-label="Background: open the colour picker" aria-haspopup="dialog" aria-expanded="false"><i></i></button>
+              <input type="text" class="colour-hex" spellcheck="false" autocomplete="off" aria-label="Background, hex value" />
+              <button type="button" class="cp-icon colour-keep" hidden></button>
             </div>
           </div>
           </div>
