@@ -5,7 +5,7 @@
 import { loadElevation, gridToLngLat } from "./elevation.js";
 import { smoothGrid, traceContours } from "./contours.js";
 
-const MAX_CELLS = matchMedia("(pointer: coarse)").matches ? 700 : 1100; // on the long side; phones have less memory
+const MAX_CELLS = matchMedia("(pointer: coarse)").matches ? 700 : 1600; // on the long side; phones have less memory
 const MARGIN = 0.06; // loaded past the frame, so small resizes need nothing new
 
 /** The bounds of a box [x0, y0, x1, y1] in a grid's cells. */
@@ -18,7 +18,7 @@ const inside = (a, b) => a.west >= b.west && a.east <= b.east && a.south >= b.so
 
 /**
  * look: { interval, indexEvery, smoothing, options (the 3D view's), style (its
- * setStyle), boost (the area's, so heights match) }. closing: the 3D view's getClosing(). grid, cellMetres: the
+ * setStyle) }. closing: the 3D view's getClosing(). grid, cellMetres: the
  * area's, which closing is measured in.
  */
 export function createRouteLand(createView3D) {
@@ -114,7 +114,7 @@ export function createRouteLand(createView3D) {
         if (!done) continue;
         open();
         dress(look); // first, so the lines are only built once
-        view.setData({ grid: g, ...value, cellMetres: (cellMetres * grid.scale) / g.scale, boost: look.boost });
+        view.setData({ grid: g, ...value, cellMetres: (cellMetres * grid.scale) / g.scale });
         shown = lines;
         view.build();
         await breath();
@@ -137,7 +137,7 @@ export function createRouteLand(createView3D) {
         const steps = trace(g, look);
         let step = steps.next();
         while (!step.done) step = steps.next();
-        view.setData({ grid: g, ...step.value, cellMetres: cellMetres / f, boost: look.boost });
+        view.setData({ grid: g, ...step.value, cellMetres: cellMetres / f });
         shown = lines;
       }
       const here = ([gx, gy, e]) => [(gx + grid.px0 + 0.5) * f - g.px0 - 0.5, (gy + grid.py0 + 0.5) * f - g.py0 - 0.5, e];

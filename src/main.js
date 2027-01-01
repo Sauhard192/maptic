@@ -23,9 +23,8 @@ import { createFlyover } from "./flyover.js";
 // Phones crash on more: they have far less memory for the lines.
 const MAX_LEVELS = matchMedia("(pointer: coarse)").matches ? 400 : 1500;
 const DENSE_LEVELS = 250;
-const BOOST_POWER = 0.65; // see heightBoost
-const WIDE_SMOOTHING = 6; // smoothing passes added each time the width doubles
-const MAX_SMOOTHING = 36;
+// Cells across, at most, when a wide area is read more finely (see detailFor).
+const MAX_DETAIL = matchMedia("(pointer: coarse)").matches ? 900 : 1600;
 // Auto spacing: the smallest of these that keeps the levels near this count.
 const NICE_INTERVALS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
 const AUTO_TARGET_LEVELS = 25;
@@ -679,14 +678,13 @@ async function generate() {
   setStatus("Fetching elevation…", "busy");
   showLoader("Building contours", "Fetching elevation…", 0.02);
   try {
-    const grid = await loadElevation(ui.area, settings.detail, abort.signal, (done, total) => {
+    const grid = await loadElevation(ui.area, detailFor(ui.area), abort.signal, (done, total) => {
       if (id !== ui.loadId) return;
       updateLoader(`Fetching elevation · ${done} of ${total} tiles`, 0.05 + (done / total) * 0.8);
     });
     if (id !== ui.loadId) return;
     ui.grid = grid;
     ui.smoothedPasses = -1;
-    syncHeightValue();
     rememberArea(ui.area);
     const metres = cellSizeMetres(grid);
     $("#r-res").textContent = `~${metres < 10 ? metres.toFixed(1) : Math.round(metres)} m spacing`;
@@ -995,22 +993,12 @@ function cellSizeMetres(grid) {
   return (40075016 * Math.cos((lat * Math.PI) / 180)) / grid.scale;
 }
 
-// True to scale, the same mountains look flatter the wider the area: 8 km of
-// height is most of a 12 km view but nothing across 400 km. Past 12 km heights
-// are stretched more, by less than the width grows, so wide areas keep their
-// relief without turning into spikes.
-const timesWider = (grid) => Math.max(1, (Math.max(grid.W, grid.H) * cellSizeMetres(grid)) / 12000);
-const heightBoost = (grid) => timesWider(grid) ** BOOST_POWER;
-// Ridges shrink to a few cells as the area widens, and would break its lines
-// into scraps: smooth more there, as maps do at small scales. Off stays off.
-const smoothingPasses = (grid) => (settings.smoothing
-  ? Math.min(MAX_SMOOTHING, Math.round(settings.smoothing + WIDE_SMOOTHING * Math.log2(timesWider(grid))))
-  : 0);
-// The stretch really drawn, so 1× stays true to scale.
-function syncHeightValue() {
-  const boost = ui.grid ? heightBoost(ui.grid) : 1;
-  const x = settings3d.exaggeration * boost;
-  $("#exaggeration-value").textContent = `${boost === 1 ? x : x < 10 ? Math.round(x * 10) / 10 : Math.round(x)}×`;
+// Each cell covers more ground the wider the area, which would lose its ridges
+// and valleys and simplify its lines. Past 12 km the land is read more finely.
+function detailFor({ west, south, east, north }) {
+  const km = Math.max((east - west) * 111.32 * Math.cos((((north + south) / 2) * Math.PI) / 180), (north - south) * 110.574);
+  const finer = Math.max(1, km / 12) ** 0.5;
+  return Math.max(settings.detail, Math.min(MAX_DETAIL, Math.round(settings.detail * finer)));
 }
 
 function autoInterval(grid) {
@@ -1096,10 +1084,9 @@ function rebuild() {
     notice.textContent = `${fellBack} m is too fine for this area's height range, so it's drawn at ${interval} m. Your ${fellBack} m comes back on an area that allows it.`;
   }
 
-  const passes = smoothingPasses(grid);
-  if (ui.smoothedPasses !== passes) {
-    ui.smoothed = smoothGrid(grid.values, grid.W, grid.H, passes);
-    ui.smoothedPasses = passes;
+  if (ui.smoothedPasses !== settings.smoothing) {
+    ui.smoothed = smoothGrid(grid.values, grid.W, grid.H, settings.smoothing);
+    ui.smoothedPasses = settings.smoothing;
   }
   const levels = traceContours(ui.smoothed, grid.W, grid.H, interval);
   for (const t of levels) t.index = indexEvery > 0 && Math.abs(Math.round(t.level / interval)) % indexEvery === 0;
@@ -1467,7 +1454,7 @@ function sync3D({ peaks = true } = {}) {
   update3DEmpty(); // reveal the canvas first, so it has a size to frame
   view3d.setData(
     ui.result
-      ? { grid: ui.result.grid, values: ui.smoothed, levels: ui.result.levels.map(({ level, fineLines, index }) => ({ level, index, lines: fineLines })), cellMetres: cellSizeMetres(ui.result.grid), boost: heightBoost(ui.result.grid) }
+      ? { grid: ui.result.grid, values: ui.smoothed, levels: ui.result.levels.map(({ level, fineLines, index }) => ({ level, index, lines: fineLines })), cellMetres: cellSizeMetres(ui.result.grid) }
       : null,
     { newArea, camera: newArea ? savedCamera : null },
   );
@@ -1750,7 +1737,7 @@ for (const input of document.querySelectorAll("input[data-setting3d]")) {
     settings3d[key] = input.type === "checkbox" ? input.checked : steps ? steps[Number(input.value)] : Number(input.value);
     if (key === "exaggeration") {
       setSlider(input);
-      syncHeightValue();
+      $("#exaggeration-value").textContent = `${settings3d.exaggeration}×`;
     }
     if (key === "edgeFade") {
       setSlider(input);
@@ -2770,9 +2757,8 @@ flyover = createFlyover({
   getLook: () => ({
     interval: effectiveInterval(),
     indexEvery: settings.indexEvery,
-    smoothing: smoothingPasses(ui.grid),
+    smoothing: settings.smoothing,
     cellMetres: cellSizeMetres(ui.grid),
-    boost: heightBoost(ui.grid),
     range: heightRange(),
     options: settings3d,
     style: {

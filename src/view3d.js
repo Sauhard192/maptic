@@ -760,8 +760,6 @@ export function createView3D(container) {
   // Options that change the lines themselves (the rest only restyle them).
   const SHAPE_OPTS = ["lineStyle", "ridgeSpacing", "ridgeAngle", "edgeFade"];
   let style = { color: "#ffffff", width: 1, indexWidth: 2.25, byHeight: false, colorFor: () => "#ffffff" };
-  // How much heights are stretched in all: the slider's, times the area's own.
-  const lift = () => opts.exaggeration * (data?.boost ?? 1);
 
   function clear() {
     if (ditherMesh) {
@@ -887,7 +885,7 @@ export function createView3D(container) {
   function landAt(x, z) {
     const { s, W, H, Y } = toScene;
     const e = elevationAt(x / s + W / 2, z / s + H / 2);
-    return e == null ? null : Y(e) * lift();
+    return e == null ? null : Y(e) * opts.exaggeration;
   }
   function buildFlight() {
     for (const o of flightObjs) {
@@ -979,7 +977,7 @@ export function createView3D(container) {
   // the frame as a square one would.
   const flightFov = () => deg(2 * Math.atan(Math.tan(rad(FLIGHT_FOV / 2)) / Math.min(1, camera.aspect)));
   function planFlightPath(path) {
-    flightScale = lift();
+    flightScale = opts.exaggeration;
     landingView = null;
     flight = planFlight({
       path,
@@ -988,7 +986,7 @@ export function createView3D(container) {
       duration: flightSpec.duration,
       landing: !!flightSpec.closing,
       overview: {
-        target: [0, (maxY * lift()) / 2, 0],
+        target: [0, (maxY * opts.exaggeration) / 2, 0],
         radius: (frameK / Math.tan(rad(FLIGHT_FOV / 2))) * 0.92,
         phi: rad(90 - 40),
       },
@@ -1001,7 +999,7 @@ export function createView3D(container) {
   function landing() {
     if (!flightSpec?.closing || !flightPath) return null;
     const ridges = opts.lineStyle === "ridges";
-    const key = [camera.aspect, camera.fov, lift(), ridges && opts.ridgeAngle].join();
+    const key = [camera.aspect, camera.fov, opts.exaggeration, ridges && opts.ridgeAngle].join();
     if (landingView?.key === key) return landingView;
     const turn = ((opts.ridgeAngle % 180) + 180) % 180;
     const phi = ridges ? rad(90 - 55) : 0.002;
@@ -1049,11 +1047,11 @@ export function createView3D(container) {
     const end = flight && landing();
     if (!end) return null;
     const { s, W, H, Y } = toScene;
-    const perMetre = (Y(1) - Y(0)) * lift();
+    const perMetre = (Y(1) - Y(0)) * opts.exaggeration;
     const cell = (q) => [q.x / s + W / 2, q.z / s + H / 2, q.y / perMetre + data.grid.min];
     const eye = end.cam.position;
     const box = [Infinity, Infinity, -Infinity, -Infinity];
-    const top = maxY * lift();
+    const top = maxY * opts.exaggeration;
     for (const x of [-1, 1]) for (const y of [-1, 1]) for (const level of [top, -top / 2]) {
       const ray = new THREE.Vector3(x, y, 0.5).unproject(end.cam).sub(eye).normalize();
       const far = ray.y < 0 ? Math.min(end.radius * 4, Math.max(0, (level - eye.y) / ray.y)) : end.radius * 4;
@@ -1322,7 +1320,6 @@ export function createView3D(container) {
     const Z = (gy) => (gy - H / 2) * s;
     const Y = (e) => (e - grid.min) * perMetre;
     maxY = Y(grid.max);
-    terrain.scale.y = lift();
     extent = { x: (W * s) / 2, z: (H * s) / 2 };
     toScene = { X, Z, Y, s, W, H, values };
     const space = { W, H, values, X, Y, Z };
@@ -1410,12 +1407,12 @@ export function createView3D(container) {
     pinLayer.style.setProperty("--peak-halo", halo);
     surfaceMat.color.set(opts.background);
     applyRidgeWidth();
-    terrain.scale.y = lift();
+    terrain.scale.y = opts.exaggeration;
     controls.autoRotate = opts.spin && !flightSpec;
     applyDither();
     applyShade();
     colourFlight();
-    if (flight && flightScale !== lift()) {
+    if (flight && flightScale !== opts.exaggeration) {
       planFlightPath(flightPath);
       if (posed) flyAt(flightTime);
       else marker.position.y = (landAt(marker.position.x, marker.position.z) ?? 0) + 0.05;
@@ -1609,7 +1606,7 @@ export function createView3D(container) {
     const toGeo = (v) => ({
       mx: (v.x / s + W / 2 + grid.px0 + 0.5) / grid.scale,
       my: (v.z / s + H / 2 + grid.py0 + 0.5) / grid.scale,
-      e: v.y / (perMetre * lift()) + grid.min,
+      e: v.y / (perMetre * opts.exaggeration) + grid.min,
     });
     const off = camera.position.clone().sub(controls.target).divideScalar(perMetre);
     return {
@@ -1624,7 +1621,7 @@ export function createView3D(container) {
     const perMetre = s / cellMetres;
     const fromGeo = ({ mx, my, e }) => new THREE.Vector3(
       (mx * grid.scale - grid.px0 - 0.5 - W / 2) * s,
-      (e - grid.min) * perMetre * lift(),
+      (e - grid.min) * perMetre * opts.exaggeration,
       (my * grid.scale - grid.py0 - 0.5 - H / 2) * s,
     );
     const t = fromGeo(place.target);
@@ -1666,7 +1663,7 @@ export function createView3D(container) {
   function resetView({ keepAngle = false } = {}) {
     const kept = keepAngle ? getCamera() : null;
     resize(); // the view may have just been revealed; frame for its real shape
-    const halfY = (maxY * lift()) / 2;
+    const halfY = (maxY * opts.exaggeration) / 2;
     controls.target.set(0, halfY, 0);
     // Far enough back that a sphere around the whole area fits the view's shape.
     const radius = Math.hypot(extent.x, extent.z, halfY);
@@ -1756,7 +1753,7 @@ export function createView3D(container) {
     const gx = Math.round(x / s + W / 2);
     const gy = Math.round(z / s + H / 2);
     if (gx < 0 || gy < 0 || gx >= W || gy >= H) return null;
-    return Y(values[gy * W + gx]) * lift();
+    return Y(values[gy * W + gx]) * opts.exaggeration;
   }
 
   // Where each peak lands on screen this frame, and whether it's in sight.
@@ -1943,8 +1940,7 @@ export function createView3D(container) {
       const ground = heightAt(x, z);
       if (ground == null) continue;
       // Stand on the summit, even where the mapped height and the terrain differ.
-      // Wide areas are smoothed more, summits too: stand on the land as drawn.
-      const y = (data.boost > 1 ? ground : Math.max(Y(p.ele) * lift(), ground)) + 0.15;
+      const y = Math.max(Y(p.ele) * opts.exaggeration, ground) + 0.15;
       // Hidden behind a hill? Walk the line of sight over the height field.
       let hidden = false;
       if (opts.hideHidden) {
@@ -2522,8 +2518,7 @@ export function createView3D(container) {
 
   const api = {
     /**
-     * data: { grid, values, levels, cellMetres, boost } or null. boost: how
-     * much more a wide area's heights are stretched (see main.js).
+     * data: { grid, values, levels, cellMetres } or null.
      * newArea: frame the camera on it; otherwise the current view is kept.
      * camera: a camera ({ tilt, turn, zoom, fov, roll }) to use once framed.
      */
@@ -2618,7 +2613,7 @@ export function createView3D(container) {
       camera.fov = fov;
       resize();
       const { s, W, H, Y } = toScene;
-      const point = ([gx, gy, e]) => [(gx - W / 2) * s, Y(e) * lift(), (gy - H / 2) * s];
+      const point = ([gx, gy, e]) => [(gx - W / 2) * s, Y(e) * opts.exaggeration, (gy - H / 2) * s];
       camera.position.fromArray(point(eye));
       controls.target.fromArray(point(at));
       camera.lookAt(controls.target);
