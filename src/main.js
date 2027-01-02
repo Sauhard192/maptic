@@ -1575,7 +1575,7 @@ async function setView() {
 }
 // First land on a touch screen: how to move around it.
 function moveHint() {
-  if (!ui.result || !view3d || flyover?.shown || !matchMedia("(pointer: coarse)").matches || localStorage.getItem("maptic:hint3d")) return;
+  if (!ui.result || !view3d || flyover?.shown || app.dataset.areaMode === "on" || !matchMedia("(pointer: coarse)").matches || localStorage.getItem("maptic:hint3d")) return;
   localStorage.setItem("maptic:hint3d", "1");
   setStatus("Drag to turn · pinch to zoom", "hint");
 }
@@ -1612,6 +1612,7 @@ function setAreaMode(on) {
   if (!on) setTool("pan");
   requestAnimationFrame(() => map.resize().redraw());
   if (on) tips.onMap();
+  else if (slide) moveHint(); // back to the scene, with land to turn
 }
 setAreaMode(false);
 // Brings the map on screen: unfolds it, or opens Area mode on phones.

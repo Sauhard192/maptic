@@ -1530,13 +1530,21 @@ export function createView3D(container) {
     }
     return top;
   }
+  let overview = null; // height the whole-area view looks at, before the height setting
   function keepAboveGround() {
     // Flights and the ground-level eye place the camera on purpose.
     if (!toScene || gliding || posed || onGround()) return;
     const t = controls.target;
     const cam = camera.position;
-    const gt = groundUnder(t.x, t.z);
-    if (gt != null && t.y < gt) {
+    let gt = groundUnder(t.x, t.z);
+    // The overview may look at a point inside the land, so a high middle
+    // doesn't push everything down the view. Zooming in brings it back up.
+    if (gt != null && overview) {
+      const out = cam.distanceTo(t) * Math.tan(rad(camera.fov / 2)) / frameK;
+      const level = overview.y * opts.exaggeration;
+      if (level < gt) gt -= (gt - level) * THREE.MathUtils.smoothstep(out, 0.35, 0.9);
+    }
+    if (gt != null && t.y < gt - 1e-6) {
       const lift = gt - t.y;
       t.y += lift;
       cam.y += lift;
@@ -1776,6 +1784,7 @@ export function createView3D(container) {
       }
     }
     frameK = dist * Math.tan(vHalf);
+    overview = { y: controls.target.y / opts.exaggeration };
     if (kept) {
       setCamera(kept);
       return;
