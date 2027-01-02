@@ -109,29 +109,71 @@ function metres(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-/** Distance, climb and descent (ignoring wiggles under 5 m), lowest and highest point. */
-export function routeStats(segments) {
-  let distance = 0;
+// Recorded heights jitter by a few metres from point to point, and adding
+// every jump up makes the climb far too big. Each height becomes the average
+// of the SPAN around it (by distance, so dense and sparse tracks agree).
+const SPAN = 120; // metres
+/** at: distance along at each point; heights: same length. */
+export function smoothHeights(at, heights) {
+  // Area under the height line up to each point, so any stretch averages fast.
+  const sum = [0];
+  for (let i = 1; i < at.length; i++) sum.push(sum[i - 1] + ((heights[i] + heights[i - 1]) / 2) * (at[i] - at[i - 1]));
+  let j = 0;
+  const upTo = (d) => {
+    while (j < at.length - 2 && at[j + 1] < d) j++;
+    while (j > 0 && at[j] > d) j--;
+    const len = at[j + 1] - at[j];
+    const k = len ? (d - at[j]) / len : 0;
+    const h = heights[j] + (heights[j + 1] - heights[j]) * k;
+    return sum[j] + ((heights[j] + h) / 2) * (d - at[j]);
+  };
+  const end = at.at(-1);
+  return heights.map((h, i) => {
+    // The same reach both ways, shorter near the ends: they keep their height.
+    const r = Math.min(SPAN / 2, at[i] - at[0], end - at[i]);
+    return r > 0 && at.length > 2 ? (upTo(at[i] + r) - upTo(at[i] - r)) / (2 * r) : h;
+  });
+}
+
+/** Climb and descent: heights smoothed, and wiggles under 5 m ignored. */
+export function climbStats(segments) {
   let ascent = 0;
   let descent = 0;
-  let min = Infinity;
-  let max = -Infinity;
-  let hasEle = false;
   for (const s of segments) {
-    let ref = null; // last elevation counted
+    const at = [];
+    const heights = [];
+    let d = 0;
     for (let i = 0; i < s.length; i++) {
-      if (i) distance += metres(s[i - 1], s[i]);
-      const e = s[i][2];
-      if (e == null) continue;
-      hasEle = true;
-      min = Math.min(min, e);
-      max = Math.max(max, e);
+      if (i) d += metres(s[i - 1], s[i]);
+      if (s[i][2] == null) continue;
+      at.push(d);
+      heights.push(s[i][2]);
+    }
+    let ref = null; // last height counted
+    for (const e of smoothHeights(at, heights)) {
       if (ref == null) ref = e;
       else if (e - ref >= 5) { ascent += e - ref; ref = e; }
       else if (ref - e >= 5) { descent += ref - e; ref = e; }
     }
   }
-  return hasEle ? { distance, ascent, descent, min, max } : { distance };
+  return { ascent, descent, smooth: true };
+}
+
+/** Distance, climb and descent, lowest and highest point. */
+export function routeStats(segments) {
+  let distance = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const s of segments) {
+    for (let i = 0; i < s.length; i++) {
+      if (i) distance += metres(s[i - 1], s[i]);
+      const e = s[i][2];
+      if (e == null) continue;
+      min = Math.min(min, e);
+      max = Math.max(max, e);
+    }
+  }
+  return min <= max ? { distance, ...climbStats(segments), min, max } : { distance };
 }
 
 export function routeBounds(segments) {

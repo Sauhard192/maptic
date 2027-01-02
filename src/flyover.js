@@ -9,6 +9,7 @@ import { download } from "./export.js";
 import { mapArt } from "./map-art.js";
 import { cardFrame, cardLength, drawCard, routeShape, CARD_COVERS } from "./route-card.js";
 import { createRouteLand } from "./route-land.js";
+import { smoothHeights } from "./routes.js";
 
 const FPS = 30;
 const SHORT_SIDE = 1080; // video px on its shorter side
@@ -100,21 +101,23 @@ export function createFlyover(host) {
       const mix = (key) => points[j][key] + (points[j + 1][key] - points[j][key]) * k;
       heights.push(own ? mix("ele") : (host.heightAt(mix("lon"), mix("lat")) ?? heights.at(-1) ?? 0));
     }
-    return { points: points.map((p) => [p.gx, p.gy]), at, length, heights };
+    const steps = heights.map((_, i) => (i / STEPS) * length);
+    return { points: points.map((p) => [p.gx, p.gy]), at, length, heights, eased: smoothHeights(steps, heights) };
   }
-  const heightOf = (p) => {
+  const heightOf = (p, heights = line.heights) => {
     const f = clamp(p, 0, 1) * STEPS;
     const i = Math.min(STEPS - 1, Math.floor(f));
-    return line.heights[i] + (line.heights[i + 1] - line.heights[i]) * (f - i);
+    return heights[i] + (heights[i + 1] - heights[i]) * (f - i);
   };
-  // Climb from the section's start up to p along the route (wiggles under 5 m don't count).
+  // Climb from the section's start up to p along the route: heights smoothed,
+  // and wiggles under 5 m don't count (as in routes.js).
   function climbTo(p, { start, end, reverse }) {
     const from = reverse ? end : start;
     const n = Math.max(1, Math.round(Math.abs(p - from) * STEPS));
-    let low = heightOf(from);
+    let low = heightOf(from, line.eased);
     let up = 0;
     for (let i = 1; i <= n; i++) {
-      const h = heightOf(from + ((p - from) * i) / n);
+      const h = heightOf(from + ((p - from) * i) / n, line.eased);
       if (h - low >= 5) { up += h - low; low = h; }
       else if (low - h >= 5) low = h;
     }
@@ -374,7 +377,7 @@ export function createFlyover(host) {
     $("#mode-poster").setAttribute("aria-pressed", String(!shown));
     $("#mode-flyover").setAttribute("aria-pressed", String(shown));
     // One button, for the mode you're in and what it can do there.
-    $("#export-label").textContent = !shown ? "Export image" : id == null ? "Add route file" : "Export video";
+    $("#export-label").textContent = shown ? "Export video" : "Export image";
     host.modeChanged();
     $("#flyover-start").hidden = !shown || host.getRoutes().length > 0;
     if (!shown) return;

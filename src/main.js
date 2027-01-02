@@ -17,7 +17,7 @@ import { createSelect, initTooltips, INFO_ICON } from "./ui.js";
 import { recent } from "./recent.js";
 import { compositions } from "./compositions.js";
 import { ICONS, PIN_COLOURS, iconUrl, readIconFile, parseCoordinates } from "./pins.js";
-import { parseRouteFile, isRouteFile, routeBounds, formatDistance } from "./routes.js";
+import { parseRouteFile, isRouteFile, routeBounds, climbStats, formatDistance } from "./routes.js";
 import { createFlyover } from "./flyover.js";
 import { PHONE, PHONE_SIDE } from "./phone.js";
 
@@ -230,7 +230,7 @@ let statusTimer = 0;
 let canExport = false;
 function syncExport(can = canExport) {
   canExport = can;
-  $("#export-btn").disabled = !can && !(flyover?.shown && !flyover.active);
+  $("#export-btn").disabled = !can || (!!flyover?.shown && !flyover.active);
 }
 let heldStatus = null; // a note posted while the loader is up, shown once it goes
 // action: { label, run }, something to press in the note (Undo).
@@ -291,10 +291,10 @@ const tips = (() => {
   // Follow the anchor (pins move with the camera); hide while it's out of sight.
   function place() {
     if (!cur) return;
-    const { el, anchor, side } = cur;
+    const { k, el, anchor, side } = cur;
     if (anchor && !anchor.isConnected) { close(); return; }
     const box = anchor ? anchor.getBoundingClientRect() : $("#scene3d").getBoundingClientRect();
-    const shown = box.width > 0 && (!anchor || anchor.checkVisibility?.({ visibilityProperty: true }) !== false);
+    const shown = (k === "draw" || !busy()) && box.width > 0 && (!anchor || anchor.checkVisibility?.({ visibilityProperty: true }) !== false);
     el.style.visibility = shown ? "" : "hidden";
     if (shown) {
       const w = el.offsetWidth;
@@ -687,10 +687,24 @@ for (const m of menus) {
 $("#draw-btn").addEventListener("click", () => setTool(ui.tool === "select" ? "pan" : "select"));
 $("#view-btn").addEventListener("click", () => { setTool("pan"); useCurrentView(); });
 
-$("#clear-area").addEventListener("click", () => clearArea());
+$("#clear-area").addEventListener("click", () => {
+  const project = openProject;
+  const undo = undoable();
+  clearArea();
+  setOpenProject(null); // what comes next isn't that project
+  setStatus("Area cleared", "idle", { label: "Undo", run: () => { undo(); setOpenProject(project); } });
+});
+// The saved project you're working on, if any: saving can update it.
+let openProject = Number(localStorage.getItem("maptic:project")) || null;
+function setOpenProject(id) {
+  openProject = id;
+  if (id) localStorage.setItem("maptic:project", id);
+  else localStorage.removeItem("maptic:project");
+}
 function clearArea() {
   ui.abort?.abort();
   ui.grid = ui.result = ui.geojson = null;
+  setLoadFailed(false);
   setArea(null, { regenerate: false });
   $("#r-res").textContent = "";
   sync3D();
@@ -711,6 +725,7 @@ async function generate() {
   const abort = (ui.abort = new AbortController());
   const id = ++ui.loadId;
   if (peakSearch && !searchHere()) ui.peaksAbort?.abort(); // for the area before
+  setLoadFailed(false);
   setStatus("Fetching elevation…", "busy");
   showLoader("Building contours", "Fetching elevation…", 0.02);
   try {
@@ -735,9 +750,20 @@ async function generate() {
     if (id === ui.loadId) hideLoader();
     if (err.name === "AbortError") return;
     console.error(err);
-    setStatus("Couldn't load elevation", "error");
+    setLoadFailed(true);
   }
 }
+// The land didn't come: said in the scene when it's blank, else (older land
+// still shows, or a phone's map covers the scene) in a note. Both try again.
+function setLoadFailed(on) {
+  ui.loadFailed = on;
+  const blank = on && !ui.result;
+  $("#load-failed").hidden = !blank;
+  if (on && (!blank || app.dataset.areaMode === "on")) {
+    setStatus("Couldn't load the land", "error", { label: "Try again", run: generate });
+  } else if (on) setStatus("");
+}
+$("#load-retry").addEventListener("click", () => generate());
 
 /* ---------- Loading card ---------- */
 let pulseFrame = 0;
@@ -1611,8 +1637,12 @@ function setAreaMode(on) {
   closeMenus();
   if (!on) setTool("pan");
   requestAnimationFrame(() => map.resize().redraw());
+  if (on && ui.loadFailed) setLoadFailed(true); // the map covers the scene's message
   if (on) tips.onMap();
-  else if (slide) moveHint(); // back to the scene, with land to turn
+  else if (slide) {
+    moveHint(); // back to the scene, with land to turn
+    if (ui.loadFailed) setLoadFailed(true); // the scene says it from here
+  }
 }
 setAreaMode(false);
 // Brings the map on screen: unfolds it, or opens Area mode on phones.
@@ -1893,6 +1923,7 @@ function syncSceneCover() {
   if (sheet) cover = Math.max(0, Math.round(scene3dEl.parentElement.getBoundingClientRect().bottom - ($(".rail").getBoundingClientRect().top - sheet.offsetHeight)));
   if (cover === sceneCover) return;
   sceneCover = cover;
+  view3d?.setCover(cover);
   app.style.setProperty("--sheet-cover", `${cover}px`);
 }
 
@@ -2312,12 +2343,30 @@ function showRecent() {
   searchResults.hidden = false;
 }
 
+// A line in the search menu: still looking, or couldn't.
+function searchNote(text, help = "", action = null) {
+  const el = document.createElement("div");
+  el.className = "menu-empty";
+  el.setAttribute("role", "status");
+  el.append(text);
+  if (help) el.append(Object.assign(document.createElement("span"), { className: "menu-empty-help", textContent: help }));
+  if (action) {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "ui-button ui-button--secondary menu-empty-action", textContent: action.label });
+    b.addEventListener("click", action.run);
+    el.append(b);
+  }
+  searchResults.replaceChildren(el);
+  searchResults.hidden = false;
+}
 async function runSearch(q) {
+  clearTimeout(searchTimer);
+  searchNote("Searching…");
   searchAbort?.abort();
   searchAbort = new AbortController();
   const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}`;
   try {
     const res = await fetch(url, { signal: searchAbort.signal, headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error(`Search answered ${res.status}`);
     const results = await res.json();
     searchResults.replaceChildren(
       ...(results.length
@@ -2331,7 +2380,9 @@ async function runSearch(q) {
     );
     searchResults.hidden = false;
   } catch (err) {
-    if (err.name !== "AbortError") console.error(err);
+    if (err.name === "AbortError") return;
+    console.error(err);
+    searchNote("Couldn't search", "Check your connection, then try again.", { label: "Try again", run: () => { searchInput.focus(); runSearch(q); } });
   }
 }
 
@@ -2454,11 +2505,13 @@ searchInput.addEventListener("focus", () => {
 searchInput.addEventListener("input", () => {
   clearTimeout(searchTimer);
   const q = searchInput.value.trim();
+  searchAbort?.abort(); // for what was typed before
   if (!q) { setPlacePin(null); saveState(); showRecent(); return; }
   const coords = parseCoordinates(q);
   if (coords) { showCoordinates(coords); return; }
   if (q.length < 3) { searchResults.hidden = true; return; }
   // Nominatim asks for at most one request per second.
+  searchNote("Searching…"); // not the recent ones: they aren't an answer
   searchTimer = setTimeout(() => runSearch(q), 600);
 });
 searchForm.addEventListener("submit", (e) => {
@@ -2480,7 +2533,7 @@ searchInput.addEventListener("keydown", (e) => {
 });
 
 /* ---------- Empty art and loading screen ---------- */
-$("#empty3d .empty-art-slot").outerHTML = mapArt();
+for (const slot of document.querySelectorAll(".stage-empty .empty-art-slot")) slot.outerHTML = mapArt();
 function noPlacesFound() {
   const el = document.createElement("div");
   el.className = "menu-empty menu-empty--art";
@@ -3003,7 +3056,12 @@ routeList.addEventListener("click", (e) => {
   if (t.matches(".route-swatch")) { openRoute = openRoute === r.id ? null : r.id; renderRouteList(); return; }
   if (t.matches(".route-fly")) { followRoute(r); return; }
   if (t.matches(".route-visible")) r.visible = !r.visible;
-  else if (t.matches(".route-remove")) { routes = routes.filter((q) => q !== r); if (openRoute === r.id) openRoute = null; }
+  else if (t.matches(".route-remove")) {
+    const undo = undoable();
+    routes = routes.filter((q) => q !== r);
+    if (openRoute === r.id) openRoute = null;
+    setStatus(`Removed “${r.name || "Route"}”`, "idle", { label: "Undo", run: undo });
+  }
   else if (t.dataset.colour) r.colour = t.dataset.colour;
   else if (t.dataset.width) r.width = +t.dataset.width;
   else if (t.dataset.dashed) r.dashed = t.dataset.dashed === "true";
@@ -3184,7 +3242,8 @@ function closeMapEditor() {
   ed.card.remove();
   liftPreview();
 }
-// Above the pin; below it if there's no room; always inside the window.
+// Beside the pin, where there's more room, so the land around it stays in
+// sight; above or below it when neither side fits. Always inside the window.
 function placeMapEditor() {
   if (!mapEditor) return;
   const { card, lngLat, where, id } = mapEditor;
@@ -3199,15 +3258,20 @@ function placeMapEditor() {
   }
   let x;
   let y;
+  let name; // its label, which the editor keeps clear of
+  let box;
   if (where === "3d") {
     const img = document.querySelector(`.pin3d[data-id="${id}"]:not([hidden]) img`);
     const r = img?.getBoundingClientRect();
+    name = img?.parentElement.querySelector(".pin3d-label");
+    box = scene3dEl.getBoundingClientRect();
     card.hidden = !r || !r.width;
     if (card.hidden) return;
     x = r.left + r.width / 2;
     y = r.bottom;
   } else {
-    const box = map.getContainer().getBoundingClientRect();
+    box = map.getContainer().getBoundingClientRect();
+    name = pinMarkers.get(id)?.getElement().querySelector("span");
     const pt = map.project(lngLat);
     x = box.left + pt.x;
     y = box.top + pt.y;
@@ -3218,9 +3282,20 @@ function placeMapEditor() {
   const w = card.offsetWidth;
   const h = card.offsetHeight;
   const m = 8;
-  let top = y - 32 - 8 - h; // above the 26 px icon and its label
-  if (top < m) top = y + 8;
-  const left = Math.min(window.innerWidth - w - m, Math.max(m, x - w / 2));
+  const reach = Math.max(13, (name?.offsetWidth ?? 0) / 2) + 12; // half its width, and a gap
+  const right = x + reach + w < window.innerWidth - m;
+  const onLeft = x - reach - w > m;
+  let top;
+  let left;
+  if (right || onLeft) {
+    const useRight = right && (!onLeft || box.right - x >= x - box.left);
+    left = useRight ? x + reach : x - reach - w;
+    top = Math.max(m, y - 20 - h / 2);
+  } else {
+    top = y - 32 - 8 - h; // above the 26 px icon and its label
+    if (top < m) top = y + 8;
+    left = Math.min(window.innerWidth - w - m, Math.max(m, x - w / 2));
+  }
   card.style.left = `${Math.round(left)}px`;
   card.style.top = `${Math.round(Math.min(top, window.innerHeight - h - m))}px`;
 }
@@ -3429,6 +3504,7 @@ function applyDoc(state) {
     applyContourStyle();
     if (Array.isArray(state.pins)) pins = structuredClone(state.pins);
     routes = Array.isArray(state.routes) ? structuredClone(state.routes) : [];
+    for (const r of routes) if (r.stats?.ascent != null && !r.stats.smooth) r.stats = { ...r.stats, ...climbStats(r.segments) };
     if (openRoute && !routes.some((r) => r.id === openRoute)) openRoute = null;
     routesChanged({ save: false });
     if (Array.isArray(state.customIcons)) customIcons = [...state.customIcons];
@@ -3496,6 +3572,12 @@ function stepHistory(by) {
   }
   setStatus(by < 0 ? "Undone" : "Redone");
 }
+/** Call before a change; what it returns takes your work back to here. */
+function undoable() {
+  commitHistory();
+  const at = historyAt;
+  return () => { commitHistory(); if (historyAt > at) stepHistory(at - historyAt); };
+}
 function syncHistoryButtons() {
   $("#undo-btn").disabled = historyAt <= 0;
   $("#redo-btn").disabled = historyAt >= undoStack.length - 1;
@@ -3538,8 +3620,14 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const input = $("#search-input");
   const full = input.placeholder;
   const phone = matchMedia(PHONE);
-  const sync = () => { input.placeholder = phone.matches ? "Search a place" : full; };
+  const narrow = matchMedia("(max-width: 1024px)"); // tablets too
+  const use = $("#view-btn");
+  const sync = () => {
+    input.placeholder = phone.matches || narrow.matches ? "Search a place" : full;
+    use.setAttribute("aria-label", phone.matches ? "Use this map area" : "Use current view");
+  };
   phone.addEventListener("change", sync);
+  narrow.addEventListener("change", sync);
   sync();
 }
 
@@ -3548,7 +3636,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const KEY = "maptic:panel";
   const btn = $("#panel-btn");
   const set = (open) => { app.dataset.panel = open ? "open" : "closed"; btn.setAttribute("aria-expanded", String(open)); };
-  set(localStorage.getItem(KEY) !== "closed");
+  set(localStorage.getItem(KEY) === "open"); // the scene first
   btn.addEventListener("click", () => {
     const open = app.dataset.panel === "closed";
     set(open);
@@ -3594,7 +3682,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
     if (e.key === "Escape" && !panel.hidden && !e.target.closest(".saved-rename-input")) set(false);
   });
 
-  let deleted = null; // { entry, index }: the last one deleted, until the panel closes
+  let deleted = null; // { entry, index, updated }: the last one deleted or overwritten, until the panel closes
   let renaming = null; // id of the composition whose name is being edited
   const PENCIL = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5l2 2L6 12H4v-2zM9.5 4.5l2 2" /></svg>';
   const CROSS = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg>';
@@ -3630,23 +3718,46 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   const saveBtn = $("#saved-save");
   const help = $(".saved-help");
   const helpText = help.textContent;
+  const updateBtn = $("#saved-update");
   const isEmpty = () => !(ui.area ?? pendingArea) && !pins.length && !routes.length;
+  const current = () => compositions.list().find((c) => c.id === openProject) ?? null;
   function syncSave() {
     saveBtn.disabled = isEmpty();
-    help.textContent = saveBtn.disabled ? "Nothing to save yet. Pick an area, or add a pin or route first." : helpText;
+    const open = current();
+    updateBtn.hidden = !open || saveBtn.disabled;
+    saveBtn.textContent = updateBtn.hidden ? "Save current" : "Save as new";
+    saveBtn.classList.toggle("ui-button--primary", updateBtn.hidden);
+    saveBtn.classList.toggle("ui-button--secondary", !updateBtn.hidden);
+    help.textContent = saveBtn.disabled ? "Nothing to save yet. Pick an area, or add a pin or route first."
+      : open ? `You're working on “${open.name}”.` : helpText;
   }
+  const NO_ROOM = "Couldn't save: this browser's storage is full. Delete a project and try again.";
+  updateBtn.addEventListener("click", () => {
+    const entry = current();
+    if (!entry || isEmpty()) { syncSave(); return; }
+    const index = compositions.list().findIndex((c) => c.id === entry.id);
+    try {
+      compositions.update(entry.id, { thumb: thumbnail(), state: structuredClone(currentState()) });
+      deleted = { entry, index, updated: true };
+      render();
+    } catch (err) {
+      console.error(err);
+      setStatus(NO_ROOM, "error");
+    }
+  });
 
   saveBtn.addEventListener("click", () => {
     if (isEmpty()) { syncSave(); return; } // cleared while the panel was open
     try {
       const entry = compositions.add({ name: suggestName(), thumb: thumbnail(), state: structuredClone(currentState()) });
       deleted = null;
+      setOpenProject(entry.id);
       renaming = entry.id; // straight into naming it
       render();
       setStatus(`Saved “${entry.name}”`, "ready");
     } catch (err) {
       console.error(err);
-      setStatus("Couldn't save: this browser's storage is full. Delete a project and try again.", "error");
+      setStatus(NO_ROOM, "error");
     }
   });
 
@@ -3673,6 +3784,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
       last3DArea = null;
     }
     saveState();
+    setOpenProject(entry.id);
     set(false);
     setStatus(`Opened “${entry.name}”`, "ready");
   }
@@ -3701,7 +3813,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
         deleted = null;
         render();
       });
-      li.append(Object.assign(document.createElement("span"), { textContent: `Deleted “${deleted.entry.name}”` }), undo);
+      li.append(Object.assign(document.createElement("span"), { textContent: `${deleted.updated ? "Updated" : "Deleted"} “${deleted.entry.name}”` }), undo);
       list.append(li);
     }
     if (!items.length && !deleted) {
@@ -3714,6 +3826,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
     for (const entry of items) {
       const li = document.createElement("li");
       li.className = "saved-item";
+      if (entry.id === openProject) li.setAttribute("aria-current", "true");
       const thumb = entry.thumb
         ? Object.assign(document.createElement("img"), { className: "saved-thumb", src: entry.thumb, alt: "" })
         : Object.assign(document.createElement("span"), { className: "saved-thumb saved-thumb--none" });

@@ -1743,6 +1743,9 @@ export function createView3D(container) {
   function resetView({ keepAngle = false } = {}) {
     const kept = keepAngle ? getCamera() : null;
     resize(); // the view may have just been revealed; frame for its real shape
+    const sheetZoom = camera.zoom;
+    camera.zoom = 1; // framed for the whole view, sheet or not
+    camera.updateProjectionMatrix();
     const halfY = (maxY * opts.exaggeration) / 2;
     controls.target.set(0, halfY, 0);
     // Far enough back that a sphere around the whole area fits the view's shape.
@@ -1757,13 +1760,17 @@ export function createView3D(container) {
       const [tilt, turn] = VIEWS.corner;
       const land = [];
       const { X, Z, Y, W, H, values } = toScene;
+      const at = (gx, gy) => land.push(new THREE.Vector3(X(gx), Y(values[gy * W + gx]) * opts.exaggeration, Z(gy)));
       for (let j = 0; j <= 24; j++) {
-        for (let i = 0; i <= 24; i++) {
-          const gx = Math.round((i / 24) * (W - 1));
-          const gy = Math.round((j / 24) * (H - 1));
-          land.push(new THREE.Vector3(X(gx), Y(values[gy * W + gx]) * opts.exaggeration, Z(gy)));
-        }
+        for (let i = 0; i <= 24; i++) at(Math.round((i / 24) * (W - 1)), Math.round((j / 24) * (H - 1)));
       }
+      // And the highest point: summits fall between those.
+      let top = 0;
+      for (let k = 1; k < values.length; k++) if (values[k] > values[top]) top = k;
+      at(top % W, Math.floor(top / W));
+      // Room above for a summit's name and height, which don't scale with the view.
+      const roomTop = Math.min(0.5, Math.max(0.16, 96 / container.clientHeight));
+      const roomBottom = 0.16;
       const wide = THREE.MathUtils.clamp(1.3 - 0.4 * camera.aspect, 0.94, 1.16);
       const fit = new THREE.Spherical();
       const p = new THREE.Vector3();
@@ -1779,10 +1786,14 @@ export function createView3D(container) {
           lo = Math.min(lo, p.y);
           hi = Math.max(hi, p.y);
         }
-        controls.target.y += (((lo + hi) / 2) * dist * Math.tan(vHalf)) / Math.cos(rad(tilt));
-        dist *= Math.max(x / wide, (hi - lo) / 2 / 0.84);
+        controls.target.y += (((lo + hi) / 2 + (roomTop - roomBottom) / 2) * dist * Math.tan(vHalf)) / Math.cos(rad(tilt));
+        const grow = Math.max(x / wide, (hi - lo) / (2 - roomTop - roomBottom));
+        dist *= grow;
+        fitHalf = Math.max(0.2, (hi - lo) / 2 / grow);
       }
     }
+    camera.zoom = sheetZoom;
+    camera.updateProjectionMatrix();
     frameK = dist * Math.tan(vHalf);
     overview = { y: controls.target.y / opts.exaggeration };
     if (kept) {
@@ -1818,6 +1829,8 @@ export function createView3D(container) {
     setCamera(moves[key]);
   });
 
+  let cover = 0; // CSS px of the view under an open sheet (phones)
+  let fitHalf = 0.84; // how far up the view the land reached when framed, 0 to 1
   function resize() {
     if (exporting) return; // sizes are borrowed; it runs again after
     const w = container.clientWidth;
@@ -1825,6 +1838,11 @@ export function createView3D(container) {
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    // A sheet covers part of the view: the land keeps its size as far as it
+    // fits, instead of shrinking with the height. (camera.zoom is for this
+    // alone: the zoom you set is a distance.)
+    const fits = (1 - 72 / h) / fitHalf;
+    camera.zoom = cover && !flightSpec ? THREE.MathUtils.clamp(Math.min((h + cover) / h, fits), 1, 1.6) : 1;
     if (flightSpec) camera.fov = flightFov();
     camera.updateProjectionMatrix();
     // Line widths are in CSS pixels of the view.
@@ -1853,6 +1871,12 @@ export function createView3D(container) {
   // Where each peak lands on screen this frame, and whether it's in sight.
   const v = new THREE.Vector3();
   // Pins stand on the land, at the point they mark.
+  // How far a name moves sideways to stay inside the view, still over its mark.
+  function nudge(x, width, w) {
+    const inside = Math.min(Math.max(x, width / 2 + 4), w - width / 2 - 4);
+    return Math.max(-width / 2, Math.min(width / 2, inside - x));
+  }
+
   function projectPins(w, h) {
     const out = [];
     if (!toScene) return out;
@@ -1863,7 +1887,7 @@ export function createView3D(container) {
       const ground = heightAt(x, z);
       if (ground == null) continue;
       const s = projectGround(x, ground + 0.05, z, w, h);
-      if (s) out.push({ p, ...s });
+      if (s) out.push({ p, ...s, dx: p.w ? nudge(s.sx, p.w, w) : 0 });
     }
     return out;
   }
@@ -2052,17 +2076,34 @@ export function createView3D(container) {
       if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
       out.push({ p, sx: ((v.x + 1) / 2) * w, sy: ((1 - v.y) / 2) * h });
     }
-    // Labels: highest peaks first; a label that would overlap another is left off.
+    // Your pins come first, then the highest peaks: a peak whose mark would sit
+    // on one of those is left out (zoom in for it), or goes without its name
+    // when only that would overlap.
     const placed = [];
-    for (const o of out) {
-      o.showLabel = false;
-      if (!o.p.w) continue;
-      const box = { x0: o.sx - o.p.w / 2, x1: o.sx + o.p.w / 2, y0: o.sy - 12 - o.p.h, y1: o.sy - 9 };
-      if (placed.some((b) => box.x0 < b.x1 + 3 && box.x1 > b.x0 - 3 && box.y0 < b.y1 + 2 && box.y1 > b.y0 - 2)) continue;
-      placed.push(box);
-      o.showLabel = true;
+    const clear = (a) => !placed.some((b) => a.x0 < b.x1 + 3 && a.x1 > b.x0 - 3 && a.y0 < b.y1 + 2 && a.y1 > b.y0 - 2);
+    for (const { p, sx, sy, dx } of projectPins(w, h)) {
+      placed.push({ x0: sx - PIN / 2, x1: sx + PIN / 2, y0: sy - PIN, y1: sy });
+      if (p.w) placed.push({ x0: sx + dx - p.w / 2, x1: sx + dx + p.w / 2, y0: sy - PIN - 2 - p.h, y1: sy - PIN - 2 });
     }
-    return out;
+    return out.filter((o) => {
+      if (o.p.guess) return true;
+      o.showLabel = false;
+      o.dx = 0;
+      const mark = { x0: o.sx - 5, x1: o.sx + 5, y0: o.sy - 6, y1: o.sy };
+      if (!clear(mark)) return false;
+      if (o.p.w) {
+        const dx = nudge(o.sx, o.p.w, w);
+        const box = { x0: o.sx + dx - o.p.w / 2, x1: o.sx + dx + o.p.w / 2, y0: o.sy - 12 - o.p.h, y1: o.sy - 9 };
+        // Cut by the view's edge, it's left off too.
+        if (box.y0 >= 2 && box.x0 >= 0 && box.x1 <= w && clear(box)) {
+          placed.push(box);
+          o.dx = dx;
+          o.showLabel = true;
+        }
+      }
+      placed.push(mark);
+      return true;
+    });
   }
 
   function placePeaks() {
@@ -2072,11 +2113,15 @@ export function createView3D(container) {
     for (const o of projectPeaks(w, h, { guesses: true })) {
       o.p.el.hidden = false;
       o.p.el.style.transform = `translate(${o.sx.toFixed(1)}px, ${o.sy.toFixed(1)}px)`;
-      if (!o.p.guess) o.p.label.hidden = !o.showLabel;
+      if (!o.p.guess) {
+        o.p.label.hidden = !o.showLabel;
+        o.p.label.style.translate = o.dx ? `${o.dx.toFixed(1)}px` : "";
+      }
     }
     for (const p of pins) p.el.hidden = true;
     for (const o of projectPins(w, h)) {
       o.p.el.hidden = false;
+      o.p.labelEl.style.translate = o.dx ? `${o.dx.toFixed(1)}px` : "";
       o.p.el.style.transform = `translate(${o.sx.toFixed(1)}px, ${o.sy.toFixed(1)}px)`;
     }
   }
@@ -2108,6 +2153,9 @@ export function createView3D(container) {
       });
       pinLayer.append(el);
       p.el = el;
+      p.labelEl = label;
+      p.w = label.offsetWidth; // 0 without one
+      p.h = label.offsetHeight;
       p.img = new Image();
       p.img.src = p.url;
     }
@@ -2311,7 +2359,7 @@ export function createView3D(container) {
         ].filter(Boolean);
         let y = o.sy - 11 - (rows.length - 1) * 12;
         for (const row of rows) {
-          parts.push(`<text x="${x}" y="${y.toFixed(1)}" stroke="${halo}" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${row}</text>`);
+          parts.push(`<text x="${(o.sx + o.dx).toFixed(1)}" y="${y.toFixed(1)}" stroke="${halo}" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${row}</text>`);
           y += 12;
         }
       }
@@ -2323,7 +2371,7 @@ export function createView3D(container) {
       parts.push(`<g font-family="Inter, Helvetica, Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="600" fill="${ink}">`);
       for (const o of pinsShown) {
         parts.push(`<image href="${esc(o.p.url)}" x="${(o.sx - PIN / 2).toFixed(1)}" y="${(o.sy - PIN).toFixed(1)}" width="${PIN}" height="${PIN}"/>`);
-        if (o.p.label) parts.push(`<text x="${o.sx.toFixed(1)}" y="${(o.sy - PIN - 4).toFixed(1)}" stroke="${halo}" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${esc(o.p.label)}</text>`);
+        if (o.p.label) parts.push(`<text x="${(o.sx + o.dx).toFixed(1)}" y="${(o.sy - PIN - 4).toFixed(1)}" stroke="${halo}" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${esc(o.p.label)}</text>`);
       }
       parts.push(`</g>`);
     }
@@ -2412,7 +2460,8 @@ export function createView3D(container) {
   }
   /** Points the camera (and line widths) at a W×H frame; returns an undo. */
   function enterFrame(W, H) {
-    const saved = { fov: camera.fov, aspect: camera.aspect };
+    const saved = { fov: camera.fov, aspect: camera.aspect, zoom: camera.zoom };
+    camera.zoom = 1; // exports are the whole view
     const viewAspect = camera.aspect;
     const a = W / H;
     if (a < viewAspect) {
@@ -2426,6 +2475,7 @@ export function createView3D(container) {
     return () => {
       camera.fov = saved.fov;
       camera.aspect = saved.aspect;
+      camera.zoom = saved.zoom;
       camera.updateProjectionMatrix();
       const w = container.clientWidth;
       const h = container.clientHeight;
@@ -2836,6 +2886,8 @@ export function createView3D(container) {
     },
     /** Takes the container's size now, rather than at the next frame. */
     resize,
+    /** How much of the view an open sheet covers, in CSS px. */
+    setCover(px) { cover = px; },
     toSvg,
     toPng() {
       return withFrame((W, H) => pngInFrame(W, H));
@@ -2869,8 +2921,8 @@ export function createView3D(container) {
         ctx.font = line.font;
         ctx.strokeStyle = halo;
         ctx.lineWidth = 3;
-        ctx.strokeText(line.text, o.sx, y);
-        ctx.fillText(line.text, o.sx, y);
+        ctx.strokeText(line.text, o.sx + o.dx, y);
+        ctx.fillText(line.text, o.sx + o.dx, y);
         y += 12;
       }
     }
@@ -2883,8 +2935,8 @@ export function createView3D(container) {
       ctx.fillStyle = ink;
       ctx.strokeStyle = halo;
       ctx.lineWidth = 3;
-      ctx.strokeText(o.p.label, o.sx, o.sy - PIN - 4);
-      ctx.fillText(o.p.label, o.sx, o.sy - PIN - 4);
+      ctx.strokeText(o.p.label, o.sx + o.dx, o.sy - PIN - 4);
+      ctx.fillText(o.p.label, o.sx + o.dx, o.sy - PIN - 4);
     }
   }
 

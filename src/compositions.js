@@ -28,6 +28,14 @@ export const compositions = {
     return entry;
   },
 
+  /** Saves over one, keeping its name. It moves to the top. */
+  update(id, { thumb, state }) {
+    const list = load();
+    const c = list.find((x) => x.id === id);
+    if (!c) return;
+    store([{ ...c, at: Date.now(), thumb, state }, ...list.filter((x) => x.id !== id)]);
+  },
+
   rename(id, name) {
     const list = load();
     const c = list.find((x) => x.id === id);

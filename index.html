@@ -61,7 +61,10 @@
             <div class="saved-panel" id="saved-panel" role="dialog" aria-label="Projects" hidden>
               <div class="saved-head">
                 <h2>Projects</h2>
-                <button type="button" class="ui-button ui-button--primary saved-save" id="saved-save">Save current</button>
+                <div class="saved-buttons">
+                  <button type="button" class="ui-button ui-button--primary saved-save" id="saved-save">Save current</button>
+                  <button type="button" class="ui-button ui-button--primary saved-save" id="saved-update" hidden>Update</button>
+                </div>
               </div>
               <p class="saved-help">Keeps the area, camera, every setting, pins and routes, to open again later.</p>
               <ul class="saved-list" id="saved-list"></ul>
@@ -105,12 +108,12 @@
               <div class="export-actions" role="group" aria-label="Download">
               <button class="menu-item export-option" role="menuitem" data-export="svg">
                 <span class="export-badge" aria-hidden="true">SVG</span>
-                <span class="export-option-text"><span>SVG vector</span><small class="flat-only">Sharp lines, editable in design apps</small><small class="scene-only">The 3D view as editable lines</small></span>
+                <span class="export-option-text"><span>SVG<span class="wide-only"> vector</span></span><small class="flat-only">Sharp lines, editable in design apps</small><small class="scene-only">The 3D view as editable lines</small></span>
                 <svg class="ui-icon export-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
               </button>
               <button class="menu-item export-option" role="menuitem" data-export="png">
                 <span class="export-badge" aria-hidden="true">PNG</span>
-                <span class="export-option-text"><span>PNG image</span><small class="flat-only">3200 px wide</small><small class="scene-only" id="png-size-hint">3200 × 1800 px</small></span>
+                <span class="export-option-text"><span>PNG<span class="wide-only"> image</span></span><small class="flat-only">3200 px wide</small><small class="scene-only" id="png-size-hint">3200 × 1800 px</small></span>
                 <svg class="ui-icon export-go" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
               </button>
               <button class="menu-item export-option flat-only" role="menuitem" data-export="geojson">
@@ -208,7 +211,7 @@
           </button>
           <button class="ui-button ui-button--secondary tool-button" id="view-btn" aria-label="Use current view" data-tip="Contours for what's on screen">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5v-2h2M11.5 3.5h2v2M13.5 10.5v2h-2M4.5 12.5h-2v-2" /></svg>
-            <span class="tool-label">Use current view</span>
+            <span class="tool-label"><span class="wide-only">Use current view</span><span class="phone-only">Use this map area</span></span>
           </button>
           <button class="ui-button ui-button--secondary icon-button" id="pin-btn" aria-pressed="false" aria-label="Add a pin" data-tip="Add a pin: click the map">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.6 4.5-8a4.5 4.5 0 0 0-9 0c0 3.4 4.5 8 4.5 8Z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
@@ -411,6 +414,12 @@
             </button>
           </div>
           <button type="button" class="link-button empty-saved" id="empty3d-saved" aria-controls="saved-panel" hidden>Open a project</button>
+        </div>
+        <div class="stage-empty" id="load-failed" role="alert" hidden>
+          <span class="empty-art-slot"></span>
+          <p class="stage-empty-title">Couldn't load the land</p>
+          <p class="stage-empty-text">Its heights didn't arrive. Check your connection, then try again.</p>
+          <div class="stage-empty-actions"><button type="button" class="ui-button ui-button--primary" id="load-retry">Try again</button></div>
         </div>
         <div class="split-handle" id="split-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the map and the scene" data-tip="Drag to resize" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"></div>
         <div class="status" id="status" data-state="idle" role="status" aria-live="polite" hidden><i></i><span></span><button type="button" class="status-action" hidden></button></div>

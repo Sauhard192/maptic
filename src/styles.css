@@ -140,7 +140,7 @@ button:focus-visible, input:focus-visible {
   min-height: var(--control-height-comfortable);
   padding: var(--control-padding-block) var(--space-3) var(--control-padding-block) var(--space-8);
 }
-.search input:focus { background: var(--surface-panel); border-color: var(--border-default); outline: none; }
+.search input:focus { background: var(--surface-panel); border-color: var(--brand-500); box-shadow: 0 0 0 2px var(--brand-100); outline: none; }
 
 /* Floating menus (search results, export) */
 .menu {
@@ -1632,7 +1632,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 
 /* Pin editor on the map */
 .pin-editor {
-  position: fixed; z-index: var(--z-index-toast); width: 232px; padding: var(--space-2);
+  position: fixed; z-index: var(--z-index-toast); width: 264px; padding: var(--space-2);
   border-radius: var(--radius-card); background: var(--surface-panel);
   box-shadow: 0 6px 24px rgb(16 19 24 / 0.16), 0 0 0 1px rgb(16 19 24 / 0.06);
   animation: menu-in var(--duration-enter) var(--ease-enter);
@@ -1750,7 +1750,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .saved-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .saved-name { overflow: hidden; color: var(--text-primary); font-size: var(--text-label-size); font-weight: var(--font-weight-medium); white-space: nowrap; text-overflow: ellipsis; }
 .saved-meta { color: var(--text-secondary); font-size: var(--text-caption-size); }
-.saved-action { flex: none; opacity: 0; }
+.saved-action { flex: none; opacity: 0.55; }
 .saved-item:is(:hover, :focus-within) .saved-action { opacity: 1; }
 .saved-action:last-child { margin-right: var(--space-1); }
 .saved-rename-input {
@@ -2533,4 +2533,76 @@ body.is-dropping::after {
   .stage-empty { padding: var(--space-3); gap: var(--space-1); }
   .stage-empty .empty-art { display: none; }
   .stage-empty .ui-button { margin-top: var(--space-2); }
+}
+
+/* ---------- Second audit ---------- */
+/* Search: still looking, or couldn't. */
+.menu-empty-action { display: flex; margin: var(--space-3) auto 0; }
+/* Projects: the one you're working on, and updating it. */
+.saved-buttons { display: flex; gap: var(--space-2); }
+.saved-buttons [hidden] { display: none; }
+.saved-item[aria-current="true"] .saved-thumb { box-shadow: 0 0 0 2px var(--brand-500); }
+#load-failed { z-index: 1; }
+/* Flyover without a route: one way to add it, over the scene. Phones show the
+   Video sheet's own while that's open. */
+@media (min-width: 761px) and (min-height: 481px), (min-width: 761px) and (pointer: fine), (min-width: 761px) and (pointer: none) {
+  .video-empty { display: none; }
+}
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
+  .app:is([data-sheet="half"], [data-sheet="full"]) .flyover-start { display: none; }
+}
+
+/* Pins and routes by touch: every button a thumb can hit. */
+@media (pointer: coarse) {
+  .pin-icon-btn, .pin-go, .pin-remove { width: 36px; height: 44px; }
+  .pin-row .pin-label, .pin-editor .pin-label { height: 44px; }
+  .pin-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
+  .pin-icon-choice, .pin-upload { width: 100%; height: 44px; }
+  .pin-icon-choice img { width: 24px; height: 24px; }
+  .pin-colour { margin: 6px 4px; }
+  .pin-colour::before { inset: -6px -4px; }
+  .route-swatch { width: 36px; }
+  .route-stats { margin-left: 40px; }
+  .route-style .choice-option, .route-actions .ui-button { min-height: 44px; }
+  .pin-remove-text { height: 44px; }
+  .pin-editor:not(.is-docked) { width: 360px; }
+}
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
+  .pin-icon-btn, .pin-go, .pin-remove, .route-swatch { width: 44px; }
+  .route-stats { margin-left: 48px; }
+  .pin-editor.is-docked .pin-picker, .pin-list .pin-picker { padding-inline: 0; }
+  /* Places is mostly lists and switches: lower, so the land above stays large. */
+  .app[data-sheet="half"][data-sheet-for="places"] .panel.properties { height: 42dvh; }
+  /* Export: the title sits up by the grip. */
+  .export-menu::before { margin-bottom: 0; }
+  .export-menu .export-head { margin-block: calc(-1 * var(--space-4)) calc(-1 * var(--space-2)); }
+}
+@media (max-height: 480px) and (min-width: 481px) and (pointer: coarse) {
+  .app[data-sheet="half"][data-sheet-for="places"] .panel.properties { height: auto; }
+  /* Beside an open sheet the scene is small: plain notes would cover it. */
+  .app:is([data-sheet="half"], [data-sheet="full"], :has(#saved-panel:not([hidden]))) .status[data-state="ready"]:not(:has(.status-action:not([hidden]))) { display: none; }
+}
+
+/* Placing a pin: peaks don't take the tap. */
+.scene3d.is-pinning :is(.peak3d-mark, .peak3d-label) { pointer-events: none; }
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
+  /* Search results open over the Area sheet, not behind it. */
+  .app[data-area-mode="on"]:has(#search-results:not([hidden])) .topbar { z-index: 13; }
+  .export-menu .export-actions .export-option { justify-content: center; }
+  .export-actions .export-option-text { flex: none; }
+}
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
+  .export-menu .export-actions .export-option { display: flex; }
+}
+@media (max-height: 480px) and (min-width: 481px) and (pointer: coarse) {
+  /* One with something to press goes over the search field instead. */
+  .app:is([data-sheet="half"], [data-sheet="full"], :has(#saved-panel:not([hidden]))):not([data-area-mode="on"]) .status:is([data-state="ready"], [data-state="idle"]) {
+    position: fixed; z-index: 11; top: calc(max(var(--space-1), env(safe-area-inset-top)) + 2px); left: calc(64px + env(safe-area-inset-left)) !important; max-width: 50vw;
+  }
+}
+@media (max-width: 760px) {
+  /* Upright, with a sheet open: notes go over the mode switch, off the land. */
+  .app:is([data-sheet="half"], :has(#saved-panel:not([hidden]), .pin-editor.is-docked:not([hidden]))):not([data-area-mode="on"]) .status:is([data-state="ready"], [data-state="idle"]) {
+    position: fixed; z-index: 11; top: calc(max(var(--space-2), env(safe-area-inset-top)) + 52px + var(--space-2)); max-width: calc(100% - var(--space-6));
+  }
 }
