@@ -137,7 +137,7 @@ function placePeaks(style, scale, w, h) {
   return peaks.map((p) => {
     const lines = [];
     if (style.peakNames && p.name) lines.push({ text: p.name, bold: true });
-    if (style.peakHeights) lines.push({ text: `${Math.round(p.ele)} m`, bold: false });
+    if (style.peakHeights) lines.push({ text: `${Math.round(p.ele).toLocaleString()} m`, bold: false });
     if (!lines.length) return { x: p.x, y: p.y, label: null };
 
     const bw = Math.max(...lines.map((l) => textWidth(l.text, l.bold)));

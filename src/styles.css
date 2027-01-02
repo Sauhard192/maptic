@@ -1,7 +1,9 @@
 /* Maptic styles. Tokens are copied from Kinet (src/tokens.css) so the two
    apps share one look; component rules here follow Kinet's patterns.
    Breakpoints: tablet 1024px, phone 760px, small phone 480px; touch sizing
-   comes from (pointer: coarse) in tokens.css. */
+   comes from (pointer: coarse) in tokens.css. A phone held sideways (no
+   taller than 480px, with touch) gets the phone layout too: phone.js has the
+   same query, and wide-screen blocks use its opposite. */
 @import "./tokens.css";
 
 /* Inter cut down to Latin plus the arrows and symbols the app uses
@@ -430,8 +432,9 @@ button:focus-visible, input:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--space-5);
-  height: var(--space-5);
+  width: var(--space-6);
+  height: var(--space-6);
+  margin: -2px; /* a 24px target in a 20px row */
   padding: 0;
   border: 0;
   border-radius: var(--radius-round);
@@ -631,7 +634,7 @@ button:focus-visible, input:focus-visible {
 }
 
 /* Base map cards: Kinet's template-card pattern (thumbnail + caption,
-   neutral hover fill, black border when selected). */
+   neutral hover fill, blue border when selected, as on the style cards). */
 .basemap-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
@@ -654,10 +657,9 @@ button:focus-visible, input:focus-visible {
 }
 .basemap-card:hover:not([aria-pressed="true"]) { background: var(--surface-hover); color: var(--text-primary); }
 .basemap-card[aria-pressed="true"] {
-  border-color: var(--border-selected);
-  background: var(--surface-selected);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-control);
+  border-color: var(--brand-500);
+  box-shadow: 0 0 0 1px var(--brand-500);
+  color: var(--text-on-tonal);
 }
 .basemap-thumb {
   display: block;
@@ -763,7 +765,7 @@ button:focus-visible, input:focus-visible {
 }
 
 /* Phone layout: see the "Phone" block at the end of this file. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .topbar { padding: 0 var(--space-2) 0 var(--space-4); gap: var(--space-3); }
   .topbar-separator { display: none; }
   .search { flex: 1 1 auto; width: auto; }
@@ -898,7 +900,7 @@ button:focus-visible, input:focus-visible {
   .cp-swatches button { width: 36px; height: 36px; }
 }
 /* Phones: a sheet over the settings, with the scene in view above it. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .colour-picker {
     left: 0; right: 0; bottom: var(--nav-h, 64px); width: auto; max-height: 60dvh;
     border-radius: var(--radius-panel) var(--radius-panel) 0 0;
@@ -928,7 +930,7 @@ button:focus-visible, input:focus-visible {
 .export-name input::placeholder { color: var(--text-secondary); }
 .export-name input:focus { background: var(--surface-panel); border-color: var(--border-default); outline: none; }
 .export-name small { color: var(--text-secondary); font-size: var(--text-caption-size); }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .export-name input { font-size: var(--text-input-mobile-size); }
 }
 
@@ -1249,7 +1251,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .camera-hint { margin: var(--space-2) 0 var(--space-3); }
 #camera-btn[aria-expanded="true"] { background: var(--surface-nav-selected); color: var(--text-nav-selected); }
 .scene3d-canvas:focus-visible { outline: 2px solid var(--action-primary); outline-offset: -2px; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .camera-panel { width: min(260px, calc(100vw - var(--space-8))); }
 }
 
@@ -1311,7 +1313,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 }
 .camera-axes { display: grid; gap: var(--space-2); }
 .camera-axes label { display: flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-label-size); }
-.camera-axes span { width: 10px; }
+.camera-axes span { width: 28px; }
 .camera-num {
   width: 52px;
   height: 28px;
@@ -1769,7 +1771,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
    The view fills the screen; a bottom bar switches Map / 3D and opens
    Settings (a bottom sheet) and Export (a sheet too). One view at a time. */
 .phone-only { display: none !important; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .phone-only { display: flex !important; }
   .app {
     --nav-h: 64px;
@@ -1956,13 +1958,14 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
   /* Export has its own, larger preview; the settings sheet covers the view. */
   .app:has(#export-menu:not([hidden])) .export-preview,
   .app:is([data-sheet="half"], [data-sheet="full"]) .export-preview { display: none; }
-  .export-menu { gap: var(--space-4); }
+  /* Export covers the bottom bar; the scene keeps its size behind it. */
+  .header-actions .export-menu { bottom: 0; max-height: calc(100dvh - var(--space-12)); padding-bottom: max(var(--space-5), env(safe-area-inset-bottom)); gap: var(--space-4); }
+  .app:has(#export-menu:not([hidden])) .topbar { z-index: 10; }
   .export-menu > :is(.export-kind, .flat-preview, .export-scene-colours, .export-name, .export-frame) { margin: 0; padding: 0; }
   /* The 3D / Flat tabs keep their inset, like every other segmented control. */
   .export-menu > .export-kind { padding: 4px; }
   /* Sections breathe: more room above the name, frame and download groups. */
   .export-menu > :is(.export-name, .export-frame) { margin-top: var(--space-2); }
-  .export-menu .export-actions { margin-top: var(--space-4); }
   /* A sheet sits flush on the bottom bar: square the bar's top corners so
      no notches show between them. */
   .app:has(#export-menu:not([hidden]), #camera-panel:not([hidden]), #frame-panel:not([hidden]), #saved-panel:not([hidden]), .pin-editor.is-docked:not([hidden])) .rail,
@@ -1973,11 +1976,20 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
     min-height: 52px; justify-content: center; padding: var(--space-2) var(--space-4);
     background: var(--surface-control); border-radius: var(--radius-control);
   }
-  .export-actions { display: grid; gap: var(--space-2); }
+  /* The downloads stay in view, side by side, while the options scroll. */
+  .export-menu .export-actions {
+    position: sticky; bottom: calc(-1 * max(var(--space-5), env(safe-area-inset-bottom))); z-index: 1;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--space-2);
+    margin: 0 calc(-1 * var(--space-5)) calc(-1 * max(var(--space-5), env(safe-area-inset-bottom)));
+    padding: var(--space-3) var(--space-5) max(var(--space-4), env(safe-area-inset-bottom));
+    border-top: var(--border-width-default) solid var(--border-subtle); background: var(--surface-panel);
+  }
+  .export-actions :is(.export-badge, small) { display: none; }
+  .export-actions .export-option { justify-content: center; text-align: center; }
   .help-panel { position: fixed; left: var(--space-2); right: var(--space-2); top: 64px; width: auto; max-height: calc(100dvh - var(--nav-h) - 80px); }
 }
-@media (max-width: 760px) { .nav-tab.is-unavailable { color: var(--neutral-400); } }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) { .nav-tab.is-unavailable { color: var(--neutral-400); } }
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .history-buttons, #help-btn, #saved-btn { display: none; }
   .more-menu { right: 0; left: auto; min-width: 200px; }
   .more-menu .menu-item { min-height: 44px; justify-content: center; }
@@ -2069,7 +2081,7 @@ body:has(.loading-screen) :is(.map-sheet, .map-pin > g) { animation-play-state: 
 .peak3d.is-leaving { opacity: 0; transition: opacity 280ms; }
 @keyframes peak-in { from { opacity: 0; } }
 @keyframes peak-guess { to { opacity: 0.3; } }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .app .peak-note.status { left: var(--space-3) !important; top: var(--space-3); bottom: auto; transform: none; max-width: calc(100% - 88px); }
   .app:has(#status:not([hidden])) .peak-note.status { top: calc(var(--space-3) + 44px); }
 }
@@ -2136,7 +2148,7 @@ body.is-dropping::after {
 .map-strip { display: none; }
 #fold-map { order: 10; }
 .scene-area-btn { display: none; position: absolute; top: var(--space-3); left: var(--space-3); z-index: 4; box-shadow: var(--shadow-popover); border-color: transparent; }
-@media (min-width: 761px) {
+@media (min-width: 761px) and (min-height: 481px), (min-width: 761px) and (pointer: fine), (min-width: 761px) and (pointer: none) {
   .app[data-map="folded"] :is(#map, .stage-tools, .split-handle, .area-tip) { display: none !important; }
   .app[data-map="folded"] :is(.scene3d, .stage-empty) { left: calc(40px + var(--gap)); }
   .app[data-map="folded"] :is(.status, .stage-hint, .loader) { left: calc(50% + 20px); }
@@ -2162,10 +2174,10 @@ body.is-dropping::after {
 .export-stage > [hidden] { display: none; }
 .scene-preview canvas { display: block; max-width: 100%; border-radius: var(--radius-small); box-shadow: 0 0 0 1px var(--border-subtle); }
 .export-scrim { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .export-stage .flat-preview { width: 100%; }
 }
-@media (min-width: 761px) {
+@media (min-width: 761px) and (min-height: 481px), (min-width: 761px) and (pointer: fine), (min-width: 761px) and (pointer: none) {
   .header-actions:has(#export-menu:not([hidden])) .export-scrim {
     display: block; position: fixed; inset: 0; z-index: 1; background: rgb(16 19 24 / 0.32);
     animation: scrim-in var(--duration-enter) var(--ease-enter);
@@ -2176,7 +2188,7 @@ body.is-dropping::after {
     left: 50%; top: 50%; right: auto;
     transform: translate(-50%, -50%);
     width: var(--dw); min-width: 0;
-    height: min(600px, calc(100dvh - 64px));
+    height: min(680px, calc(100dvh - 64px));
     padding: var(--space-6) var(--space-6) var(--space-6) calc(var(--dw) - 300px - var(--space-6));
     gap: var(--space-3);
     overflow-y: auto;
@@ -2286,10 +2298,10 @@ body.is-dropping::after {
 .flyover-stats b { font-size: calc(4.4 * var(--video-u, 4px)); font-weight: var(--font-weight-semibold); }
 /* The flight moves the camera and the bar has the frame: the scene's buttons step aside. */
 .app[data-flyover="on"] .scene3d-tools { display: none; }
-@media (min-width: 761px) {
+@media (min-width: 761px) and (min-height: 481px), (min-width: 761px) and (pointer: fine), (min-width: 761px) and (pointer: none) {
   .app[data-flyover="on"] .status { bottom: calc(var(--flyover-h, 0px) + var(--space-6)); }
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .flyover { left: var(--space-2); right: var(--space-2); bottom: calc(var(--sheet-cover, 0px) + var(--space-2)); padding: var(--space-2) var(--space-3); }
   .flyover-timeline { gap: var(--space-2); }
 }
@@ -2335,7 +2347,7 @@ body.is-dropping::after {
 /* The route being followed: marked, without the buttons that would leave it. */
 .app[data-video="on"] .route-row.is-followed { padding: var(--space-2); margin-inline: calc(-1 * var(--space-2)); border-radius: var(--radius-control); background: var(--surface-nav-selected); }
 .app[data-video="on"] .route-row.is-followed :is(.route-fly, .route-visible) { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
 }
 
 /* Route names */
@@ -2370,7 +2382,7 @@ body.is-dropping::after {
 .app:not([data-view="3d"]) .flyover { display: none; }
 .app[data-video-frame="on"] .stage { background: var(--surface-control); }
 .app[data-video-frame="on"] .stage > #scene3d { right: auto; bottom: auto; border-radius: var(--radius-small); }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   .video-area { inset: var(--space-2) var(--space-2) calc(var(--sheet-cover, 0px) + var(--flyover-h, 0px) + var(--space-1)); }
 }
 
@@ -2397,7 +2409,7 @@ body.is-dropping::after {
 @media (pointer: coarse) { .flyover-scene { height: 44px; } }
 
 /* Where the scene starts, beside the map or its strip. */
-@media (min-width: 761px) {
+@media (min-width: 761px) and (min-height: 481px), (min-width: 761px) and (pointer: fine), (min-width: 761px) and (pointer: none) {
   .app[data-map="open"] .stage { --scene-left: calc(var(--split) + var(--gap) / 2); }
   .app[data-map="folded"] .stage { --scene-left: calc(40px + var(--gap)); }
   /* Left sidebar: the same space all round, with corners that follow it. */
@@ -2405,13 +2417,13 @@ body.is-dropping::after {
   .nav-tab { min-height: 52px; padding: var(--space-1) 0; border-radius: max(var(--radius-small), calc(var(--radius-panel) - var(--space-2))); }
 }
 /* Beside the open map the bar is narrow: its settings and Export wrap as one row. */
-@media (min-width: 761px) {
+@media (min-width: 761px) and (min-height: 481px), (min-width: 761px) and (pointer: fine), (min-width: 761px) and (pointer: none) {
   .flyover-controls { flex-wrap: wrap; gap: var(--space-2); }
   .flyover-options { display: contents; }
 }
 
 /* Phones: Flyover's timeline and Video sheet. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
   /* The timeline alone under the scene; its settings are in the Video sheet
      and Export in the top bar. */
   .flyover-controls { display: none; }
@@ -2430,4 +2442,95 @@ body.is-dropping::after {
   .flyover-toggle { flex: 1; }
   .flyover-toggle span { flex: 1; justify-content: center; }
   .flyover-options > .reset-btn { grid-column: 2; justify-self: end; }
+}
+
+/* ---------- What suits the screen: touch or mouse, phone or wide ---------- */
+.touch-only { display: none !important; }
+@media (pointer: coarse) {
+  .touch-only { display: revert !important; }
+  .mouse-only { display: none !important; }
+  /* Small controls grow to a thumb's size. */
+  .pin-colour { position: relative; width: 32px; height: 32px; margin: 6px; }
+  .pin-colour::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+  .pin-icons, .pin-colours { gap: 0; }
+  .route-swatch { width: 44px; height: 44px; }
+  .camera-num, .cam-value .camera-num { height: 44px; font-size: 16px; }
+  .camera-num { width: 64px; }
+  .export-frame-option { height: 44px; padding: 0 12px; }
+}
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
+  .wide-only { display: none !important; }
+}
+
+/* The scrollbar keeps to the panel's edge, clear of its padding's content. */
+.camera-panel > .overlay-scrollbar { margin-right: calc(-1 * var(--space-4)); }
+
+/* A note with something to press. */
+.status-action { padding: 0; border: 0; background: none; color: var(--text-nav-selected); font: inherit; font-weight: var(--font-weight-semibold); text-decoration: underline; cursor: pointer; pointer-events: auto; }
+.status-action[hidden] { display: none; }
+@media (pointer: coarse) { .status-action { min-height: 44px; margin-block: calc(-1 * var(--space-2)); padding-inline: var(--space-2); } }
+
+/* No results: what else the search takes. */
+.menu-empty-help { display: block; margin-top: var(--space-1); color: var(--text-secondary); font-size: var(--text-caption-size); font-weight: var(--font-weight-regular); line-height: var(--line-height-body); }
+
+/* Flyover with no route yet: the way to add one, over the scene. */
+.flyover-start {
+  position: absolute; z-index: 4; bottom: var(--space-6); left: calc(var(--scene-left, 0px) + var(--space-3)); right: var(--space-3); width: fit-content; margin-inline: auto;
+  display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-radius: var(--radius-card); background: var(--surface-panel); box-shadow: var(--shadow-popover); font-size: var(--text-label-size);
+}
+.flyover-start[hidden], .app:has(#empty3d:not([hidden])) .flyover-start { display: none; }
+.flyover-start .ui-button { flex: none; }
+/* With no land either, the empty scene offers the route: its land comes with it. */
+.app:not([data-video="on"]) .flyover-empty, .app[data-video="on"] .poster-empty { display: none !important; }
+
+/* Undo and redo on the scene, for phones: the top bar has no room for them. */
+@media (max-width: 760px), (max-height: 480px) and (pointer: coarse) {
+  .scene-history { position: absolute; z-index: 3; left: var(--space-3); bottom: var(--space-3); gap: var(--space-2); }
+  .scene-history .icon-button { background: var(--surface-panel); box-shadow: var(--shadow-popover); border-color: transparent; }
+  .scene-history .icon-button:disabled { color: var(--neutral-400); opacity: 1; }
+  .app[data-flyover="on"] .scene-history { display: none !important; }
+  .camera-panel > .overlay-scrollbar { margin-right: calc(-1 * var(--space-5)); }
+  .flyover-start { left: var(--space-3); right: var(--space-3); bottom: calc(var(--sheet-cover, 0px) + 44px + var(--space-6)); }
+}
+
+/* Tablets: the settings fold away, for a wider scene. */
+#panel-btn { display: none; order: 3; }
+@media (max-width: 1024px) and (min-width: 761px) and (min-height: 481px), (max-width: 1024px) and (min-width: 761px) and (pointer: fine) {
+  #panel-btn { display: inline-flex; }
+  .app[data-panel="closed"] { grid-template-columns: 64px minmax(0, 1fr); }
+  .app[data-panel="closed"] .panel.properties { display: none; }
+  #panel-btn[aria-expanded="true"] { background: var(--surface-nav-selected); color: var(--text-nav-selected); }
+}
+
+/* ---------- A phone held sideways ----------
+   Height is short: the mode switch joins the bottom bar, and sheets open at
+   the right, beside the scene, instead of over it. */
+@media (max-height: 480px) and (min-width: 481px) and (pointer: coarse) {
+  .app { --side-w: min(380px, 48vw); min-height: 0; gap: var(--space-1); grid-template-rows: 48px minmax(0, 1fr) auto; padding-top: max(var(--space-1), env(safe-area-inset-top)); }
+  .topbar { z-index: 9; }
+  .stage { grid-row: 2; }
+  .rail { grid-row: 3; align-items: center; }
+  :is(.rail-tab, .nav-tab) { flex-direction: row; min-height: 44px; gap: var(--space-2); }
+  .mode-switch { position: static; flex: 2; border-radius: var(--radius-control); background: var(--surface-control); }
+  .app[data-sheet="full"] .mode-switch { visibility: visible; }
+  .app[data-view="3d"] .scene3d { bottom: 0; right: var(--sheet-side, 0px); }
+  .panel.properties, .app:is([data-sheet="half"], [data-sheet="full"]) .panel.properties, .app[data-sheet="half"][data-sheet-for="video"] .panel.properties {
+    left: auto; width: var(--side-w); height: auto; top: calc(48px + var(--space-2) + env(safe-area-inset-top)); border-radius: var(--radius-panel) 0 0 0;
+  }
+  .header-actions .export-menu, .camera-panel, .frame-panel, .saved-panel, .colour-picker, .pin-editor.is-docked {
+    left: auto; right: 0; width: var(--side-w); max-height: none; top: calc(48px + var(--space-2) + env(safe-area-inset-top)); border-radius: var(--radius-panel) 0 0 0;
+  }
+  .sheet-grip { display: none; }
+  .sheet-bar { padding-top: var(--space-2); }
+  .help-panel, .more-menu { top: 52px; max-height: calc(100dvh - var(--space-16, 64px)); }
+  .flyover { right: calc(var(--sheet-side, 0px) + var(--space-2)); bottom: var(--space-2); }
+  .video-area { right: calc(var(--sheet-side, 0px) + var(--space-2)); bottom: calc(var(--flyover-h, 0px) + var(--space-1)); }
+  .flyover-start { left: 120px; right: calc(var(--sheet-side, 0px) + 220px); bottom: var(--space-3); padding-block: var(--space-1); min-height: 44px; }
+  .app:is([data-sheet="half"], [data-sheet="full"]) .flyover-start { display: none; }
+  .area-sheet { top: calc(48px + var(--space-2) + env(safe-area-inset-top)); --area-bar: calc(44px + var(--space-2) + max(var(--space-2), env(safe-area-inset-bottom))); }
+  .area-sheet :is(#draw-btn, #view-btn) { height: 44px; bottom: max(var(--space-2), env(safe-area-inset-bottom)); }
+  .stage-empty { padding: var(--space-3); gap: var(--space-1); }
+  .stage-empty .empty-art { display: none; }
+  .stage-empty .ui-button { margin-top: var(--space-2); }
 }

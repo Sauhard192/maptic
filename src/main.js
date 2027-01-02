@@ -19,6 +19,7 @@ import { compositions } from "./compositions.js";
 import { ICONS, PIN_COLOURS, iconUrl, readIconFile, parseCoordinates } from "./pins.js";
 import { parseRouteFile, isRouteFile, routeBounds, formatDistance } from "./routes.js";
 import { createFlyover } from "./flyover.js";
+import { PHONE, PHONE_SIDE } from "./phone.js";
 
 // Phones crash on more: they have far less memory for the lines.
 const MAX_LEVELS = matchMedia("(pointer: coarse)").matches ? 400 : 1500;
@@ -146,7 +147,7 @@ map.on("load", () => {
     layout: {
       "symbol-placement": "line",
       "symbol-spacing": 320,
-      "text-field": ["concat", ["to-string", ["get", "elev"]], " m"],
+      "text-field": ["concat", ["number-format", ["get", "elev"], {}], " m"], // 8,849 m, as in the scene
       "text-font": ["Open Sans Semibold"],
       "text-size": 11,
       "text-max-angle": 30,
@@ -224,8 +225,16 @@ function peakIcon() {
 // and progress stay until the next one.
 let mapLinesStale = false; // new contour lines the map hasn't been given
 let statusTimer = 0;
+// The top bar's main button: needs contours to export, except in Flyover
+// without a route, where it adds one.
+let canExport = false;
+function syncExport(can = canExport) {
+  canExport = can;
+  $("#export-btn").disabled = !can && !(flyover?.shown && !flyover.active);
+}
 let heldStatus = null; // a note posted while the loader is up, shown once it goes
-function setStatus(text, state = "idle") {
+// action: { label, run }, something to press in the note (Undo).
+function setStatus(text, state = "idle", action = null) {
   const el = $("#status");
   clearTimeout(statusTimer);
   // The loader and a note never show together: while it's up, notes wait
@@ -237,16 +246,21 @@ function setStatus(text, state = "idle") {
     return;
   }
   el.dataset.state = state;
-  el.lastElementChild.textContent = text;
+  el.querySelector("span").textContent = text;
+  const press = el.querySelector(".status-action");
+  press.hidden = !action;
+  press.textContent = action?.label ?? "";
+  press.onclick = action ? () => { el.hidden = true; action.run(); } : null;
   // Notes fade after a moment; errors and progress stay.
   el.hidden = !text;
-  if (text && (state === "ready" || state === "idle")) statusTimer = setTimeout(() => { el.hidden = true; }, 2500);
+  if (text && (state === "ready" || state === "idle")) statusTimer = setTimeout(() => { el.hidden = true; }, action ? 8000 : 2500);
   if (text && state === "hint") statusTimer = setTimeout(() => { el.hidden = true; }, 6000);
 }
 
 /* ---------- First-time tips ----------
    One short card at the moment a feature becomes useful, pointing at it.
-   Each shows once: "Got it", or using the feature, puts it away for good. */
+   Each shows once: "Got it", using the feature, or carrying on with something
+   else puts it away. It never opens over a panel. */
 const tips = (() => {
   const viewNow = () => document.querySelector(".app").dataset.view;
   const key = (k) => `maptic:tip:${k}`;
@@ -255,7 +269,19 @@ const tips = (() => {
     localStorage.setItem(key(k), "1");
     if (cur?.k === k) close();
   };
-  let cur = null; // { k, el, anchor, raf }
+  let cur = null; // { k, el, anchor, raf, at }
+  const SHEETS = "#export-menu, #help-panel, #saved-panel, #camera-panel, #frame-panel, #more-menu, #layers-menu, #search-results, .colour-picker, .pin-editor, .select-menu, dialog[open]";
+  const busy = () => {
+    const { sheet, areaMode } = document.querySelector(".app").dataset;
+    return (sheet && sheet !== "closed") || areaMode === "on" || [...document.querySelectorAll(SHEETS)].some((e) => e.checkVisibility());
+  };
+  // The next thing you do puts it away: for good if there was time to read it.
+  const moveOn = (e) => {
+    if (!cur || (e.target instanceof Node && cur.el.contains(e.target))) return;
+    if (performance.now() - cur.at > 1500) done(cur.k);
+    else close();
+  };
+  for (const type of ["pointerdown", "wheel", "keydown"]) window.addEventListener(type, moveOn, { capture: true, passive: true });
   function close() {
     if (!cur) return;
     cancelAnimationFrame(cur.raf);
@@ -278,7 +304,7 @@ const tips = (() => {
       let top;
       if (!anchor) { // no anchor: low in the 3D view, centred
         left = box.left + box.width / 2 - w / 2;
-        top = box.bottom - h - 72;
+        top = box.bottom - h - (matchMedia(PHONE_SIDE).matches ? 12 : 72); // sideways: between the buttons
       } else if ((side === "right" || (box.right < 120 && box.width < 100)) && box.right + gap + w < innerWidth - 8) { // beside it
         left = box.right + gap;
         top = box.top + box.height / 2 - h / 2;
@@ -297,7 +323,7 @@ const tips = (() => {
     cur.raf = requestAnimationFrame(place);
   }
   function show(k, text, anchor = null, side = "") {
-    if (seen(k) || cur) return; // one at a time; the other comes up next time
+    if (seen(k) || cur || (busy() && k !== "draw")) return; // one at a time; the other comes up next time
     if (document.getElementById("loading-screen")) { setTimeout(() => show(k, text, anchor, side), 800); return; }
     close();
     const el = document.createElement("div");
@@ -309,7 +335,7 @@ const tips = (() => {
     el.lastElementChild.addEventListener("click", (e) => { e.stopPropagation(); done(k); });
     el.addEventListener("pointerdown", (e) => e.stopPropagation()); // leave open menus be
     document.body.append(el);
-    cur = { k, el, anchor, side, raf: 0 };
+    cur = { k, el, anchor, side, raf: 0, at: performance.now() };
     place();
   }
   // Pins and peaks arrive a moment after the 3D view opens: look for one a few times.
@@ -327,8 +353,13 @@ const tips = (() => {
         const r = e.getBoundingClientRect();
         return r.width > 0 && !e.closest("[hidden]") && r.left > scene.left + 20 && r.right < scene.right - 20 && r.top > scene.top + 60 && r.bottom < scene.bottom - 60;
       };
-      const target = [...document.querySelectorAll(".pin3d img, .peak3d-mark")].find(inView);
-      if (target) show("fly", "Tap a pin to edit it · double-tap a pin or peak to go there", target);
+      const near = (q) => [...document.querySelectorAll(q)].some(inView);
+      const [tap, twice] = matchMedia("(pointer: coarse)").matches ? ["Tap", "double-tap"] : ["Click", "double-click"];
+      // What it says depends on what's there, and it stays low, off the land.
+      const text = cur || busy() || flyover?.shown ? null
+        : near(".pin3d img") ? `${tap} a pin to edit it · ${twice} to go there`
+        : near(".peak3d:not(.is-guess) .peak3d-mark") ? `${twice[0].toUpperCase()}${twice.slice(1)} a peak to go there` : null;
+      if (text) show("fly", text);
       else if (++tries < 10) hunt = setTimeout(look, 1000);
     };
     hunt = setTimeout(look, 1200);
@@ -354,13 +385,17 @@ const tips = (() => {
 })();
 
 /* ---------- Feature dots ----------
-   A small dot on tools you haven't tried yet; it goes once you use each. */
-for (const id of ["pin-btn", "pin3d-btn", "camera-btn", "frame-btn"]) {
-  const btn = document.getElementById(id);
-  const k = `maptic:dot:${id}`;
-  if (localStorage.getItem(k)) continue;
-  btn.classList.add("has-dot");
-  btn.addEventListener("click", () => { localStorage.setItem(k, "1"); btn.classList.remove("has-dot"); }, { once: true });
+   A small dot on a tool you haven't tried yet, one at a time: it moves on to
+   the next once you use it. */
+{
+  const ids = ["pin3d-btn", "camera-btn", "frame-btn"];
+  const k = (id) => `maptic:dot:${id}`;
+  const sync = () => {
+    const next = ids.find((id) => !localStorage.getItem(k(id)));
+    for (const id of ids) document.getElementById(id).classList.toggle("has-dot", id === next);
+  };
+  for (const id of ids) document.getElementById(id).addEventListener("click", () => { localStorage.setItem(k(id), "1"); sync(); });
+  sync();
 }
 
 /* ---------- Area selection ---------- */
@@ -614,13 +649,14 @@ function showAreaTip() {
 }
 map.on("move", placeAreaTip);
 $("#empty3d-view").addEventListener("click", () => {
-  // Phones: the map isn't on screen, so open it to pick from.
-  if (!map.getContainer().offsetWidth) { openMap(); return; }
+  if (!map.getContainer().offsetWidth) { openMap(); return; } // the map is folded away: show it first
   setTool("pan");
   useCurrentView();
   showAreaTip();
 });
-// Or draw on the map (beside the scene on wide screens, in Area mode on phones).
+// Phones: the map isn't on screen, so there's one way in.
+$("#empty3d-area").addEventListener("click", () => { tips.done("pick"); openMap(); });
+// Or draw on the map beside the scene.
 $("#empty3d-draw").addEventListener("click", () => {
   tips.done("pick");
   openMap();
@@ -661,7 +697,7 @@ function clearArea() {
   map.getSource("contours")?.setData(empty);
   ui.peaksAbort?.abort();
   applyPeaks();
-  $("#export-btn").disabled = true;
+  syncExport(false);
   $("#interval-notice").hidden = true;
   setStatus("");
 }
@@ -952,7 +988,7 @@ function applyPeaks({ arriving = false } = {}) {
   });
   if (!map.getLayer("peaks")) return;
   const name = ["get", "name"];
-  const height = ["concat", ["to-string", ["get", "ele"]], " m"];
+  const height = ["concat", ["number-format", ["get", "ele"], {}], " m"];
   let text = "";
   if (settings.peakNames && settings.peakHeights) {
     text = ["format", name, {}, ["case", ["==", name, ""], "", "\n"], {}, height, { "font-scale": 0.9, "text-font": ["literal", ["Open Sans Regular"]] }];
@@ -1056,6 +1092,27 @@ function syncMapLines() {
 }
 map.on("resize", syncMapLines);
 
+// The contours between the drawn ones, for Flyover close to the land: up to
+// eight times as many, fewer over wide areas, where the camera is farther off
+// for the same picture, and half that on phones. Kept for the land drawn.
+let fineKept = null; // { from: ui.result, lines }
+function fineLines() {
+  const from = ui.result;
+  if (!from) return null;
+  if (fineKept?.from === from) return fineKept.lines;
+  const { grid } = from;
+  const km = (Math.max(grid.W, grid.H) * cellSizeMetres(grid)) / 1000;
+  const split = (km < 25 ? 8 : km < 80 ? 4 : 2) / (matchMedia("(pointer: coarse)").matches ? 2 : 1);
+  if (split < 2) return null;
+  const interval = effectiveInterval() / split;
+  const lines = countLevels(grid.min, grid.max, interval) > MAX_LEVELS ? null
+    : traceContours(ui.smoothed, grid.W, grid.H, interval)
+      .filter(({ level }) => Math.round(level / interval) % split !== 0)
+      .map(({ level, fineLines: lines }) => ({ level, lines }));
+  fineKept = { from, lines };
+  return lines;
+}
+
 // Re-traces contours from the cached grid (interval, smoothing, index changes).
 function rebuild() {
   const grid = ui.grid;
@@ -1073,7 +1130,7 @@ function rebuild() {
     notice.textContent = `${interval} m would draw ${n.toLocaleString()} levels across ${Math.round(grid.max - grid.min)} m of height. Choose a wider spacing.`;
     map.getSource("contours")?.setData(empty);
     mapLinesStale = false;
-    $("#export-btn").disabled = true;
+    syncExport(false);
     setStatus("Spacing too small for this area", "error");
     return;
   }
@@ -1097,8 +1154,9 @@ function rebuild() {
   applyContourStyle(!!view3d);
   sync3D({ peaks: !settings.peaks });
   if (settings.peaks) applyPeaks(); // places them in 3D too
-  $("#export-btn").disabled = levels.length === 0;
+  syncExport(levels.length > 0);
   setStatus(levels.length ? "Contours ready" : "Area is flat at this spacing", "ready");
+  if (levels.length) moveHint();
   // Once there's something to keep: where exporting lives.
   if (levels.length) setTimeout(() => {
     if (ui.area && !flyover?.shown) tips.show("export", "Export it as SVG or PNG when it looks right", $("#export-btn"));
@@ -1513,17 +1571,19 @@ async function setView() {
   update3DEmpty();
   v.show();
   tips.in3D();
-  // First visit on a touch screen: how to move around.
-  if (matchMedia("(pointer: coarse)").matches && !localStorage.getItem("maptic:hint3d")) {
-    localStorage.setItem("maptic:hint3d", "1");
-    setStatus("Drag to turn · pinch to zoom · double-tap a pin to go there", "hint");
-  }
+  moveHint();
+}
+// First land on a touch screen: how to move around it.
+function moveHint() {
+  if (!ui.result || !view3d || flyover?.shown || !matchMedia("(pointer: coarse)").matches || localStorage.getItem("maptic:hint3d")) return;
+  localStorage.setItem("maptic:hint3d", "1");
+  setStatus("Drag to turn · pinch to zoom", "hint");
 }
 
 /* ---------- The map: beside the scene, or folded away ----------
    Wide screens: the map sits beside the scene as its companion and can fold
    to a thin strip. Phones: it opens over the scene in Area mode. */
-const phoneMQ = matchMedia("(max-width: 760px)");
+const phoneMQ = matchMedia(PHONE);
 const FOLD_KEY = "maptic:mapFolded";
 function setMapFolded(folded, save = true) {
   app.dataset.map = folded ? "folded" : "open";
@@ -1658,7 +1718,7 @@ for (const frameGrid of frameGrids) for (const o of ASPECTS) {
   btn.dataset.value = o.value;
   btn.setAttribute("aria-label", o.label);
   btn.innerHTML = `<i style="width:${a ? Math.round(a * k) : 14}px;height:${a ? Math.round(b * k) : 10}px"${a ? "" : ' class="is-view"'}></i><span>${a ? o.value : "View"}</span>`;
-  btn.addEventListener("click", (e) => { e.stopPropagation(); setExportAspect(o.value); tips.done("frame"); });
+  btn.addEventListener("click", (e) => { e.stopPropagation(); setExportAspect(o.value); });
   frameGrid.append(btn);
 }
 function syncExportFrame() {
@@ -1685,11 +1745,6 @@ function syncExportFrame() {
 }
 syncExportFrame();
 $("#export-btn").addEventListener("click", syncExportFrame); // the view may have been resized
-// First 3D export: point out the frame shapes (once the menu is open).
-$("#export-btn").addEventListener("click", () => {
-  if (app.dataset.view !== "3d") return;
-  setTimeout(() => { if (!$("#export-menu").hidden && exportKind === "3d") tips.show("frame", "Pick a frame shape for the export", $("#export-menu"), "right"); }, 60);
-});
 const patternSelect = createSelect($("#pattern-select"), {
   label: "ditherPattern-label",
   value: settings3d.ditherPattern,
@@ -1820,12 +1875,18 @@ function liftPreview() {
 function openSheet() {
   if (!phoneMQ.matches) return null;
   if (app.dataset.sheet === "half") return $(".panel.properties");
-  return [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu"), document.querySelector(".pin-editor.is-docked")].find((el) => el && !el.hidden) ?? null;
+  // Not Export: its preview is the scene at its full size.
+  return [cameraPanel, framePanel, $("#saved-panel"), document.querySelector(".pin-editor.is-docked")].find((el) => el && !el.hidden) ?? null;
 }
+const sideMQ = matchMedia(PHONE_SIDE); // sheets beside the scene
 let sceneCover = -1;
+let sceneSide = -1;
 function syncSceneCover() {
+  const sheet = openSheet() ?? (sideMQ.matches && app.dataset.sheet === "full" ? $(".panel.properties") : null);
+  const side = sheet && sideMQ.matches ? Math.round(sheet.offsetWidth - (innerWidth - scene3dEl.parentElement.getBoundingClientRect().right)) : 0;
+  if (side !== sceneSide) app.style.setProperty("--sheet-side", `${(sceneSide = side)}px`);
+  if (sideMQ.matches) { if (sceneCover) app.style.setProperty("--sheet-cover", `${(sceneCover = 0)}px`); return; }
   if (phoneMQ.matches && app.dataset.sheet === "full") return;
-  const sheet = openSheet();
   let cover = 0;
   // Where the sheet ends up (it may still be sliding in): on the bottom bar.
   if (sheet) cover = Math.max(0, Math.round(scene3dEl.parentElement.getBoundingClientRect().bottom - ($(".rail").getBoundingClientRect().top - sheet.offsetHeight)));
@@ -1859,6 +1920,7 @@ frameBtn.addEventListener("click", () => {
   const sizes = new ResizeObserver(liftPreview);
   for (const el of [cameraPanel, framePanel, $("#saved-panel"), $("#export-menu"), $(".panel.properties")]) sizes.observe(el);
   phoneMQ.addEventListener("change", liftPreview);
+  sideMQ.addEventListener("change", liftPreview);
 }
 document.addEventListener("pointerdown", (e) => {
   if (!framePanel.hidden && !e.target.closest("#frame-panel, #frame-btn")) setFramePanel(false);
@@ -1882,7 +1944,7 @@ for (const [input, key] of [[$("#cam-zoom-num"), "zoom"], [$("#cam-fov-num"), "f
   });
   input.addEventListener("change", () => syncCameraPanel());
 }
-// Orbit: X = tilt from straight down (−89…−1), Y = turn (−180…180, 0 = north), Z = roll.
+// Orbit: tilt from straight down (−89…−1), turn (−180…180, 0 = north), roll.
 const axisInputs = Object.fromEntries([...cameraPanel.querySelectorAll("[data-axis]")].map((el) => [el.dataset.axis, el]));
 const tenth = (v) => Math.round(v * 10) / 10;
 const signedTurn = (t) => tenth((((t + 540) % 360) + 360) % 360 - 180);
@@ -1972,7 +2034,7 @@ new ResizeObserver(() => {
 
 const splitHandle = $("#split-handle");
 const SPLIT_KEY = "maptic:split";
-const phoneQuery = window.matchMedia("(max-width: 760px)");
+const phoneQuery = window.matchMedia(PHONE);
 let resizeFrame = 0;
 // Each panel keeps room for its own controls (the map's tool row and zoom buttons).
 const MIN_MAP_PX = 300;
@@ -2083,8 +2145,23 @@ function setExportKind(kind) {
 for (const b of exportMenu.querySelectorAll(".export-kind [data-kind]")) {
   b.addEventListener("click", () => setExportKind(b.dataset.kind));
 }
-$("#export-close").addEventListener("click", () => closeMenus());
-window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !exportMenu.hidden) closeMenus(); });
+const closeExport = () => { closeMenus(); $("#export-btn").focus(); };
+$("#export-close").addEventListener("click", closeExport);
+window.addEventListener("keydown", (e) => {
+  if (exportMenu.hidden) return;
+  if (e.key === "Escape") closeExport();
+  // Tab stays in the window: from the last control round to the first, and back.
+  if (e.key !== "Tab") return;
+  const stops = [...exportMenu.querySelectorAll("button, input")].filter((el) => !el.disabled && el.checkVisibility());
+  const at = stops.indexOf(document.activeElement);
+  if (at > 0 && at < stops.length - 1) return;
+  if (at === 0 && !e.shiftKey) return;
+  if (at === stops.length - 1 && e.shiftKey) return;
+  e.preventDefault();
+  stops.at(e.shiftKey ? -1 : 0).focus();
+}, { capture: true }); // before the other Esc handlers close it
+// The scene took a new size (a sheet closed): its preview follows.
+new ResizeObserver(() => { if (exportKind === "3d") updateExportPreview(); }).observe(scene3dEl);
 // Export preview: the flat map's SVG, or the 3D scene in its frame.
 let previewUrl = null;
 function updateExportPreview() {
@@ -2124,7 +2201,6 @@ $("#export-btn").addEventListener("click", () => {
   if (!matchMedia("(pointer: coarse)").matches) exportNameInput.focus();
 });
 exportNameInput.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closeMenus(); $("#export-btn").focus(); }
   // Enter exports the first format (SVG).
   if (e.key === "Enter") { e.preventDefault(); exportMenu.querySelector("[data-export]").click(); }
 });
@@ -2407,7 +2483,7 @@ $("#empty3d .empty-art-slot").outerHTML = mapArt();
 function noPlacesFound() {
   const el = document.createElement("div");
   el.className = "menu-empty menu-empty--art";
-  el.innerHTML = `${mapArt({ compact: true })}No places found`;
+  el.innerHTML = `${mapArt({ compact: true })}No places found<span class="menu-empty-help">Check the spelling, or paste coordinates (27.9881, 86.9250) or a Google Maps link.</span>`;
   return el;
 }
 
@@ -2580,6 +2656,17 @@ function keyedOption(row, obj, defs, key, set) {
   addOption(row, nameOf(row), { key, obj, set, isDefault: () => same(obj[key], defs[key]), reset: () => set(defs[key]) });
 }
 
+// An option's name belongs to its slider or switch. Left alone, a label goes to
+// the first control inside it, which is its info or reset button.
+document.querySelectorAll("label.slider-row, label.switch-label").forEach((row, i) => {
+  const input = row.querySelector(":scope > input");
+  if (!input) return;
+  input.id ||= `option-${i}`;
+  row.htmlFor = input.id;
+  const name = (row.querySelector(".field-label > span:first-child") ?? row.querySelector(":scope > span:first-child"))?.textContent.trim();
+  if (name && !input.hasAttribute("aria-label")) input.setAttribute("aria-label", name);
+});
+
 // Sliders and switches.
 for (const [attr, obj, defs] of [["setting", settings, DEFAULTS], ["setting3d", settings3d, DEFAULTS3D]]) {
   for (const input of document.querySelectorAll(`input[data-${attr}]`)) {
@@ -2656,6 +2743,8 @@ addOption(rowOf($("#peak-range")), "height range", {
 
 // Reset all: every option and the 3D camera; the area stays.
 $("#reset-all").addEventListener("click", () => {
+  commitHistory(); // what Undo goes back to
+  const camera = view3d?.hasData() ? view3d.getView() : null;
   for (const o of options) if (!o.isDefault()) o.reset();
   setLineColour(settings, DEFAULTS);
   setLineColour(settings3d, DEFAULTS3D);
@@ -2663,7 +2752,7 @@ $("#reset-all").addEventListener("click", () => {
   view3d?.resetView();
   syncResets();
   saveState();
-  setStatus("Settings reset");
+  setStatus("Settings reset", "idle", { label: "Undo", run: () => { stepHistory(-1); if (camera) view3d.setView(camera); } });
 });
 
 // Any change in the panel may change which resets show.
@@ -2734,6 +2823,8 @@ flyover = createFlyover({
   getShape: () => settings3d.exportAspect,
   rename: (r, name) => renameRoute(r, name),
   addRoute: () => $("#route-upload").click(),
+  // Contours between the drawn ones, for flying close to the land.
+  getFineLines: fineLines,
   foldMap: (on) => setMapFolded(on || foldedByDefault(), false),
   onFollow: () => renderRouteList(),
   clear: () => {
@@ -2744,10 +2835,6 @@ flyover = createFlyover({
     if (ui.tool === "pin") setTool("pan");
   },
   phone: phoneMQ,
-  openSettings: () => {
-    if (!phoneMQ.matches) return;
-    if (app.dataset.sheet === "closed" || app.dataset.sheetFor !== "video") $("#nav-video").click();
-  },
   getView: () => view3d,
   hasArea: () => !!(ui.area ?? pendingArea),
   // The land, once what's drawn is the area that's picked.
@@ -2794,6 +2881,7 @@ flyover = createFlyover({
   },
   isInside: (r) => !!ui.area && inside(routeBounds(r.segments), ui.area),
   fitArea: (r) => fitAreaToRoute(r),
+  modeChanged: () => syncExport(),
   save: () => saveState(),
   setStatus: (text, state) => setStatus(text, state),
   fileName: (r) => (r.name || "Route").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/^[.\s-]+|[.\s-]+$/g, "") || "Route",
@@ -3056,7 +3144,7 @@ const pickerHTML = (p) => `<div class="pin-picker">
 // It floats above the page (not inside the map, which clips), so it can
 // open over the side panel; it follows its pin as the map moves.
 let mapEditor = null; // { card, el, id, lngLat, where: "map" | "3d", raf }
-const phoneLayout = matchMedia("(max-width: 760px)");
+const phoneLayout = matchMedia(PHONE);
 function openMapEditor(p, where = "map") {
   closeMapEditor();
   const el = document.createElement("div");
@@ -3410,9 +3498,13 @@ function stepHistory(by) {
 function syncHistoryButtons() {
   $("#undo-btn").disabled = historyAt <= 0;
   $("#redo-btn").disabled = historyAt >= undoStack.length - 1;
+  $("#scene-undo").disabled = $("#undo-btn").disabled;
+  $("#scene-redo").disabled = $("#redo-btn").disabled;
 }
 $("#undo-btn").addEventListener("click", () => stepHistory(-1));
 $("#redo-btn").addEventListener("click", () => stepHistory(1));
+$("#scene-undo").addEventListener("click", () => stepHistory(-1)); // phones
+$("#scene-redo").addEventListener("click", () => stepHistory(1));
 window.addEventListener("keydown", (e) => {
   if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
   const k = e.key.toLowerCase();
@@ -3428,10 +3520,10 @@ setView();
 // First visit, nothing picked yet: where to start.
 if (!ui.area) setTimeout(() => {
   if (ui.area) return;
-  const empty = $(".stage-empty-actions");
+  const empty = $(".stage-empty-actions.poster-empty");
   // Phones: the map opens from Area.
-  if (phoneMQ.matches) tips.show("pick", "Start here: pick an area on the map", $("#nav-area"));
-  else if (empty.offsetWidth) tips.show("pick", "Start here: pick the area you want in 3D", empty, "below");
+  if (phoneMQ.matches) return; // the empty scene has the one button
+  if (empty.offsetWidth) tips.show("pick", "Start here: pick the area you want in 3D", empty, "below");
   else if ($("#draw-btn").offsetWidth) tips.show("pick", "Start here: draw the area you want", $("#draw-btn"));
 }, 1200);
 syncResets();
@@ -3444,10 +3536,24 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
 {
   const input = $("#search-input");
   const full = input.placeholder;
-  const phone = matchMedia("(max-width: 760px)");
-  const sync = () => { input.placeholder = phone.matches ? "Search place or coordinates" : full; };
+  const phone = matchMedia(PHONE);
+  const sync = () => { input.placeholder = phone.matches ? "Search a place" : full; };
   phone.addEventListener("change", sync);
   sync();
+}
+
+// Tablets: the settings fold away, remembered between visits.
+{
+  const KEY = "maptic:panel";
+  const btn = $("#panel-btn");
+  const set = (open) => { app.dataset.panel = open ? "open" : "closed"; btn.setAttribute("aria-expanded", String(open)); };
+  set(localStorage.getItem(KEY) !== "closed");
+  btn.addEventListener("click", () => {
+    const open = app.dataset.panel === "closed";
+    set(open);
+    localStorage.setItem(KEY, open ? "open" : "closed");
+    requestAnimationFrame(() => map.resize());
+  });
 }
 
 // Help and shortcuts: a popover from the top bar.
@@ -3511,7 +3617,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
   // The area's place name, numbered if that name is taken.
   function suggestName() {
     const area = recent.get().areas.find((a) => a.id === ui.recentAreaId);
-    const base = area?.name && !/^-?\d/.test(area.name) ? area.name : "Composition";
+    const base = area?.name && !/^-?\d/.test(area.name) ? area.name : "Project";
     const taken = new Set(compositions.list().map((c) => c.name));
     if (!taken.has(base)) return base;
     let n = 2;
@@ -3539,7 +3645,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
       setStatus(`Saved “${entry.name}”`, "ready");
     } catch (err) {
       console.error(err);
-      setStatus("Couldn't save: this browser's storage is full. Delete a composition and try again.", "error");
+      setStatus("Couldn't save: this browser's storage is full. Delete a project and try again.", "error");
     }
   });
 
@@ -3600,7 +3706,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
     if (!items.length && !deleted) {
       const li = document.createElement("li");
       li.className = "saved-empty";
-      li.innerHTML = `${mapArt({ compact: true })}<strong>No saved compositions yet</strong><span>Set up a view you like, then save it here.</span>`;
+      li.innerHTML = `${mapArt({ compact: true })}<strong>No projects yet</strong><span>Set up a view you like, then save it here.</span>`;
       list.append(li);
       return;
     }
@@ -3615,7 +3721,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
       const meta = Object.assign(document.createElement("span"), { className: "saved-meta", textContent: when(entry.at) });
       if (renaming === entry.id) {
         const input = Object.assign(document.createElement("input"), {
-          type: "text", className: "saved-rename-input", value: entry.name, ariaLabel: "Composition name", maxLength: 80,
+          type: "text", className: "saved-rename-input", value: entry.name, ariaLabel: "Project name", maxLength: 80,
         });
         input.addEventListener("keydown", (e) => {
           if (e.key === "Enter") { e.preventDefault(); finishRename(entry.id, input, true); }
@@ -3654,7 +3760,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
 
 /* ---------- Phone: bottom bar and settings sheet ---------- */
 {
-  const phone = matchMedia("(max-width: 760px)");
+  const phone = matchMedia(PHONE);
   const navPlaces = $("#nav-places");
   const navStyle = $("#nav-style");
   const navArea = $("#nav-area");
@@ -3743,7 +3849,7 @@ for (const el of document.querySelectorAll(".panel, .camera-panel")) attachOverl
     e.stopImmediatePropagation();
     closeMenus();
     if (flyover.active) flyover.exportVideo();
-    else setStatus("Add a route first, then export its video", "error");
+    else $("#route-upload").click(); // the button says so
   }, { capture: true });
 
   // Popovers in the 3D corner close the sheet (they open above the bar too).

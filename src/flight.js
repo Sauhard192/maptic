@@ -54,7 +54,7 @@ function highest(values, radius) {
  * landing: it closes on a view of its own instead, given to pose, and takes
  * longer over it.
  * Returns { duration, pose(t, end), timeAt(p) }: pose gives the camera and
- * marker at t seconds; end is the landing view { target, radius, phi, theta }.
+ * marker at t seconds, and how near the land it is (0 on the wide shots, 1 following); end is the landing view { target, radius, phi, theta }.
  * timeAt gives when the marker is p (0…1) of the way along.
  */
 export function planFlight({ path, ground, style = "chase", duration = 30, overview, landing = false }) {
@@ -159,6 +159,7 @@ export function planFlight({ path, ground, style = "chase", duration = 30, overv
         const turn = end.theta - theta[last];
         return {
           progress: 1,
+          near: 1 - smoothstep(Math.min(1, k * 3)), // gone well before the last scene
           marker: [mx[last], my[last], mz[last]],
           target: [mix(tx[last], end.target[0], m), mix(ty[last], end.target[1], m), mix(tz[last], end.target[2], m)],
           radius,
@@ -171,6 +172,7 @@ export function planFlight({ path, ground, style = "chase", duration = 30, overv
       const [ox, oy, oz] = overview.target;
       return {
         progress: sample(progress, f),
+        near: k,
         marker: [sample(mx, f), sample(my, f), sample(mz, f)],
         target: [mix(ox, sample(tx, f), k), mix(oy, sample(ty, f), k), mix(oz, sample(tz, f), k)],
         radius: overview.radius * (distance / overview.radius) ** k,

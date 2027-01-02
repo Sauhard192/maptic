@@ -2,6 +2,7 @@
 // A square for saturation and brightness, a hue slider, an eyedropper where
 // the browser has one, exact values, and swatches to pick from. Lines can take a
 // gradient instead: a bar of stops, where the square edits the selected one.
+import { PHONE } from "./phone.js";
 import { MAX_STOPS, colourAt, gradientCss, gradientKey } from "./gradient.js";
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -384,7 +385,7 @@ export function createColourPicker({ saved, savedGradients }) {
   $(".cp-close").addEventListener("click", () => close(true));
 
   /* ---------- Opening, closing, moving ---------- */
-  const phone = matchMedia("(max-width: 760px)");
+  const phone = matchMedia(PHONE);
   function place(left, top) {
     if (phone.matches) { el.style.left = el.style.top = ""; return; } // a sheet: see the styles
     el.style.left = `${Math.round(clamp(left, 8, innerWidth - el.offsetWidth - 8))}px`;

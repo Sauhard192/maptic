@@ -30,12 +30,12 @@ function distance([lon0, lat0], [lon1, lat1]) {
 /**
  * app: the page's root. getRoutes(), getRoute(id), show(route), rename(route, name), addRoute(),
  * getShape() → "view" or "w:h", clear() puts away menus and sheets,
- * openSettings() opens the Video sheet on phones, phone: the phone media query,
+ * phone: the phone media query, getFineLines() contours between the drawn ones,
  * getLook() how the 3D view draws the land (see route-land.js),
  * foldMap(on) folds the map away, or puts it back; onFollow() when the followed route changes, getView() → the 3D view or null,
  * getGrid() → the loaded elevation or null, toGrid(lon, lat) → [gx, gy],
  * heightAt(lon, lat) → metres, hasArea(), getAreaKey(), isInside(route), fitArea(route), save(),
- * setStatus(text, state), fileName(route).
+ * setStatus(text, state), fileName(route), modeChanged() when what Export does changed.
  */
 export function createFlyover(host) {
   const { app } = host;
@@ -350,6 +350,7 @@ export function createFlyover(host) {
       id: r.id, colour: r.colour, width: r.width, points: line.points,
       from: f.start, to: f.end, reverse: f.reverse, style: f.camera, duration: flightLength(f),
       closing: f.ending ? cardFrame : null,
+      fine: f.camera === "high" ? null : host.getFineLines, // from high up the drawn lines are enough
     });
   }
 
@@ -372,7 +373,10 @@ export function createFlyover(host) {
     panel.hidden = !shown;
     $("#mode-poster").setAttribute("aria-pressed", String(!shown));
     $("#mode-flyover").setAttribute("aria-pressed", String(shown));
-    $("#export-label").textContent = shown ? "Export video" : "Export image"; // one button, for the mode you're in
+    // One button, for the mode you're in and what it can do there.
+    $("#export-label").textContent = !shown ? "Export image" : id == null ? "Add route file" : "Export video";
+    host.modeChanged();
+    $("#flyover-start").hidden = !shown || host.getRoutes().length > 0;
     if (!shown) return;
     const routes = host.getRoutes();
     $("#video-empty").hidden = routes.length > 0;
@@ -390,7 +394,6 @@ export function createFlyover(host) {
     routeCount = routes.length;
     const pick = r ?? routes.find((q) => q.visible) ?? routes[0];
     syncPanel();
-    if (!pick) host.openSettings(); // phones: nothing to play yet, so the way to add a route
     if (!wasShown) {
       routeSlot.append(...routeTools);
       host.foldMap(true); // the scene leads; the strip beside it opens the map
@@ -402,6 +405,7 @@ export function createFlyover(host) {
     if (!shown || exporting) return;
     leave();
     shown = false;
+    host.setStatus(""); // what Flyover said doesn't concern Poster
     delete app.dataset.video;
     routeHome.prepend(...routeTools);
     syncPanel();
@@ -523,7 +527,7 @@ export function createFlyover(host) {
   playBtn.addEventListener("click", () => (playing ? pause() : play()));
   $("#mode-poster").addEventListener("click", close);
   $("#mode-flyover").addEventListener("click", () => { if (!shown) show(); });
-  $("#video-add-route").addEventListener("click", () => host.addRoute());
+  for (const q of ["#video-add-route", "#flyover-start-btn", "#empty3d-route"]) $(q).addEventListener("click", () => host.addRoute());
   // Phones: the video settings live in the Video sheet, all in view; wider
   // screens have them under the timeline.
   const options = $("#flyover-options");

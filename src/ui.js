@@ -145,16 +145,22 @@ export function initTooltips() {
     owner = null;
     tip.hidden = true;
   };
+  // On touch only the info buttons: a tap on anything else does the thing, and
+  // its name would be left lying over the result.
+  const touch = matchMedia("(pointer: coarse)");
+  const tipOf = (e) => e.target.closest?.(touch.matches ? ".info[data-tip]" : "[data-tip]");
   document.addEventListener("pointerover", (e) => {
-    const el = e.target.closest?.("[data-tip]");
+    const el = tipOf(e);
     if (el) show(el);
     else if (owner) hide();
   });
   document.addEventListener("focusin", (e) => {
-    const el = e.target.closest?.("[data-tip]");
+    const el = tipOf(e);
     if (el) show(el);
   });
   document.addEventListener("focusout", hide);
+  // Pressed: what it opens shows there.
+  document.addEventListener("pointerdown", () => { if (owner && !owner.matches(".info")) hide(); });
   document.addEventListener("scroll", hide, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
 }

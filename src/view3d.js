@@ -5,12 +5,14 @@
 import * as THREE from "three";
 import { PIN_SIZE as PIN } from "./pins.js";
 import { planFlight } from "./flight.js";
+import { PHONE } from "./phone.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 
 const SIZE = 100; // the area's longer side, in scene units
+const FINE_REACH = 34; // how far off Flyover's extra contours show, in scene units
 // Surface mesh resolution cap (cells per side). At step 1 every contour lies
 // exactly on a mesh edge, so the surface never covers a line it should show.
 const MAX_SURFACE = 1100;
@@ -133,6 +135,23 @@ export function createView3D(container) {
     };
   }
   for (const m of [lineMat, ridgeMat, indexMat]) smoothEdges(m);
+  // Flyover's extra contours: full close to the camera, gone into the
+  // background farther off, where the drawn ones are close enough together.
+  const fineMat = new LineMaterial({ color: 0xffffff, linewidth: 1, vertexColors: true });
+  const fineFade = { uNear: { value: 0 }, uInk: { value: new THREE.Color() }, uFrom: { value: 12 }, uTo: { value: FINE_REACH } };
+  smoothEdges(fineMat);
+  {
+    const smoothed = fineMat.onBeforeCompile;
+    fineMat.onBeforeCompile = (shader) => {
+      smoothed(shader);
+      Object.assign(shader.uniforms, fineFade);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", "uniform float uNear, uFrom, uTo; uniform vec3 uInk;\nvoid main() {")
+        .replace("gl_FragColor = vec4( diffuseColor.rgb, alpha );", `float closeBy = uNear * ( 1.0 - smoothstep( uFrom, uTo, 1.0 / gl_FragCoord.w ) );
+          if ( closeBy < 0.02 ) discard;
+          gl_FragColor = vec4( mix( uInk, diffuseColor.rgb, closeBy ), alpha );`);
+    };
+  }
   const surfaceMat = new THREE.MeshBasicMaterial({
     color: 0x000000,
     side: THREE.DoubleSide,
@@ -897,7 +916,7 @@ export function createView3D(container) {
     flightLine = null;
     flight = null;
     marker.visible = false;
-    if (!flightSpec || !toScene || !data) return;
+    if (!flightSpec || !toScene || !data) { dropFineLines(); return; }
     const { X, Y, Z, s } = toScene;
     const lift = s * 0.15;
     // The route as pieces about a cell long, with the distance along it.
@@ -968,9 +987,58 @@ export function createView3D(container) {
     const c = new THREE.Color(flightSpec.colour);
     routeSets.push({ pos: base.pos, col: base.pos.map((_, i) => [c.r, c.g, c.b][i % 3]), mat: base.obj.material, dashed: false });
     colourFlight();
+    addFineLines(whole);
     planFlightPath(part);
     flightPath = part;
     marker.visible = true;
+  }
+  // The extra contours near the route. Rebuilt only when the land, the lines or
+  // their colour change, not as the route is trimmed.
+  let fine = null; // { obj, key }
+  function dropFineLines() {
+    if (!fine) return;
+    terrain.remove(fine.obj);
+    fine.obj.geometry.dispose();
+    fine = null;
+  }
+  function addFineLines(path) {
+    const levels = opts.lineStyle === "contours" ? flightSpec.fine?.() : null;
+    if (!levels) { dropFineLines(); return; }
+    const key = [flightSpec.id, levels, data, style];
+    if (fine && key.every((k, i) => k === fine.key[i])) return;
+    dropFineLines();
+    const { X, Z, Y } = toScene;
+    // Squares of land within reach of the camera.
+    const cell = 4;
+    const reach = Math.ceil((FINE_REACH + 8) / cell);
+    const near = new Set();
+    const id = (i, j) => i * 1000 + j;
+    let last = null;
+    for (let n = 0; n < path.x.length; n++) {
+      const i = Math.floor(path.x[n] / cell) + 400;
+      const j = Math.floor(path.z[n] / cell) + 400;
+      if (last === id(i, j)) continue;
+      last = id(i, j);
+      for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) if (a * a + b * b <= reach * reach) near.add(id(i + a, j + b));
+    }
+    const pos = new Floats(60000);
+    const col = new Floats(60000);
+    const c = new THREE.Color();
+    for (const { level, lines: polylines } of levels) {
+      const y = Y(level);
+      c.set(style.byHeight ? style.colorFor(level) : style.color);
+      for (const line of polylines) {
+        for (let i = 0; i < line.length - 2; i += 2) {
+          const x = X(line[i]);
+          const z = Z(line[i + 1]);
+          if (!near.has(id(Math.floor(x / cell) + 400, Math.floor(z / cell) + 400))) continue;
+          pos.push(x, y, z, X(line[i + 2]), y, Z(line[i + 3]));
+          col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+        }
+      }
+    }
+    const obj = makeLines({ pos: pos.done(), col: col.done() }, fineMat);
+    if (obj) { obj.frustumCulled = false; fine = { obj, key }; }
   }
   let flightPath = null;
   // In tall frames the field of view opens up, so as much land shows across
@@ -1083,6 +1151,8 @@ export function createView3D(container) {
     const g = landAt(camera.position.x, camera.position.z);
     if (g != null) camera.position.y = Math.max(camera.position.y, g + 0.4);
     updateControls();
+    fineFade.uNear.value = p.near;
+    if (fine) fine.obj.visible = p.near > 0.02;
     marker.position.fromArray(p.marker);
     marker.position.y += 0.05;
     const done = p.progress * flightPath.s[flightPath.s.length - 1];
@@ -1106,7 +1176,7 @@ export function createView3D(container) {
     renderer.domElement.addEventListener(type, () => { posed = false; }, { capture: true, passive: true });
   }
 
-  const lineMats = () => [lineMat, indexMat, ridgeMat, ...routeObjs.map((o) => o.material), ...flightObjs.map((o) => o.material)];
+  const lineMats = () => [lineMat, indexMat, ridgeMat, fineMat, ...routeObjs.map((o) => o.material), ...flightObjs.map((o) => o.material)];
   // Dashes keep about the same length on screen as you zoom (sized at the
   // middle of the view, in scene units).
   function applyRouteDash() {
@@ -1390,6 +1460,7 @@ export function createView3D(container) {
   function applyStyle(before, later) {
     lineMat.linewidth = style.width;
     indexMat.linewidth = style.indexWidth;
+    fineMat.linewidth = style.width * 0.75; // a step lighter than the drawn ones
     updateSurfacePush();
     invalidate();
     // Colours are per vertex (to allow colour by height), so those rebuild;
@@ -1406,6 +1477,7 @@ export function createView3D(container) {
     pinLayer.style.setProperty("--peak-ink", ink);
     pinLayer.style.setProperty("--peak-halo", halo);
     surfaceMat.color.set(opts.background);
+    fineFade.uInk.value.set(opts.background);
     applyRidgeWidth();
     terrain.scale.y = opts.exaggeration;
     controls.autoRotate = opts.spin && !flightSpec;
@@ -1670,24 +1742,37 @@ export function createView3D(container) {
     const vHalf = rad(camera.fov / 2);
     const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
     let dist = (radius / Math.sin(Math.min(vHalf, hHalf))) * 0.8;
-    // Tighten to the area's box as seen from the corner view: the sphere
-    // leaves a lot of empty space, most in narrow views.
+    // Tighten to the land itself as seen from the corner view: points over it,
+    // centred up and down. In narrow views its two side corners, which are the
+    // least of it, may run past the edges so the rest isn't tiny.
     {
       const [tilt, turn] = VIEWS.corner;
-      const corners = [];
-      for (const x of [-extent.x, extent.x]) for (const z of [-extent.z, extent.z]) for (const y of [0, halfY * 2]) corners.push(new THREE.Vector3(x, y, z));
+      const land = [];
+      const { X, Z, Y, W, H, values } = toScene;
+      for (let j = 0; j <= 24; j++) {
+        for (let i = 0; i <= 24; i++) {
+          const gx = Math.round((i / 24) * (W - 1));
+          const gy = Math.round((j / 24) * (H - 1));
+          land.push(new THREE.Vector3(X(gx), Y(values[gy * W + gx]) * opts.exaggeration, Z(gy)));
+        }
+      }
+      const wide = THREE.MathUtils.clamp(1.3 - 0.4 * camera.aspect, 0.94, 1.16);
       const fit = new THREE.Spherical();
-      for (let i = 0; i < 4; i++) {
+      const p = new THREE.Vector3();
+      for (let i = 0; i < 6; i++) {
         fit.set(dist, rad(90 - tilt), rad(turn));
         camera.position.copy(controls.target).add(offset.setFromSpherical(fit));
         camera.lookAt(controls.target);
         camera.updateMatrixWorld();
-        let m = 0;
-        for (const c of corners) {
-          const p = c.clone().project(camera);
-          m = Math.max(m, Math.abs(p.x), Math.abs(p.y));
+        let [x, lo, hi] = [0, Infinity, -Infinity];
+        for (const c of land) {
+          p.copy(c).project(camera);
+          x = Math.max(x, Math.abs(p.x));
+          lo = Math.min(lo, p.y);
+          hi = Math.max(hi, p.y);
         }
-        dist *= m / 0.86; // the box fills about 86% of the view's shorter side
+        controls.target.y += (((lo + hi) / 2) * dist * Math.tan(vHalf)) / Math.cos(rad(tilt));
+        dist *= Math.max(x / wide, (hi - lo) / 2 / 0.84);
       }
     }
     frameK = dist * Math.tan(vHalf);
@@ -2367,7 +2452,7 @@ export function createView3D(container) {
   const previewTarget = new THREE.WebGLRenderTarget(1, 1);
   previewTarget.texture.colorSpace = THREE.SRGBColorSpace; // as on screen
   let previewAt = 0;
-  const phoneMQ = window.matchMedia("(max-width: 760px)");
+  const phoneMQ = window.matchMedia(PHONE);
   let previewBuf = new Uint8Array(4);
   // Returns false when it waited (throttled), so the caller can try again.
   // ss: supersampling. While the camera moves the preview is drawn at 1×
@@ -2729,6 +2814,15 @@ export function createView3D(container) {
       const pw = Math.max(8, Math.round(W * k));
       paintFrame(canvas, pw, Math.max(8, Math.round(H * k)), 2);
       canvas.style.width = `${pw}px`;
+      // Peaks and pins, sized as they'll be in the file.
+      const leave = enterFrame(W, H);
+      const shown = [projectPeaks(W, H), projectPins(W, H)];
+      leave();
+      const ctx = canvas.getContext("2d");
+      ctx.save();
+      ctx.scale(canvas.width / W, canvas.height / H);
+      drawMarks(ctx, ...shown);
+      ctx.restore();
       return true;
     },
     /** Takes the container's size now, rather than at the next frame. */
